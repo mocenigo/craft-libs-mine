@@ -33,6 +33,8 @@ pub(crate) struct Spec<'a> {
     pub level: WindowLevel,
     /// Whether the user can resize the window.
     pub resizable: bool,
+    /// Whether the OS offers to minimize and maximize (zoom) the window.
+    pub min_max_buttons: bool,
     /// Whether the window has a taskbar or Dock entry.
     pub taskbar: bool,
     /// Whether the window opens hidden; [`set_visible`] reveals it.
@@ -49,6 +51,9 @@ pub(crate) struct Spec<'a> {
 pub(crate) fn show_immediate<T>(ctx: &Context, id: ViewportId, spec: &Spec<'_>, mut body: impl FnMut(&mut Ui) -> T) -> T {
     let mut builder =
         ViewportBuilder::default().with_title(spec.title).with_resizable(spec.resizable).with_taskbar(spec.taskbar).with_window_level(spec.level);
+    if !spec.min_max_buttons {
+        builder = builder.with_minimize_button(false).with_maximize_button(false);
+    }
     if spec.hidden {
         builder = builder.with_visible(false);
     }
