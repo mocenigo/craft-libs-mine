@@ -34,6 +34,12 @@ craft-i18n = { workspace = true, features = ["collate"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 
+# `dialog::UnsavedChangesDialog` asks in the system's sheet on the key window on macOS (rfd's message box, as
+# craft-dialogs shows it; craft-dialogs itself would be a cycle through craft-ui).
+[target.'cfg(target_os = "macos")'.dependencies]
+craft-appkit = { workspace = true }
+rfd = { version = "0.17.2", default-features = false }
+
 [dev-dependencies]
 craft-ui-panels = { path = ".", features = ["suite"] }
 craft-behavior = { workspace = true }

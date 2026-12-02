@@ -9,13 +9,14 @@ repository.workspace = true
 
 # `NSMenuDidBeginTrackingNotification` and `NSMenuDidEndTrackingNotification`, observed through
 # `NSNotificationCenter` with a block. A Save panel made with `-init`, and the target of a pop-up menu's action.
-# The active display list and an image's pixel bytes from Core Graphics.
+# The active display list and an image's pixel bytes from Core Graphics. The key window's view as a window handle.
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6.2"
 objc2 = { version = "0.6.4", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSButton", "NSColor", "NSColorPanel", "NSColorSpace", "NSControl", "NSFont", "NSFontManager", "NSFontPanel", "NSMenu", "NSPanel", "NSPopUpButton", "NSResponder", "NSSavePanel", "NSView", "NSWindow", "NSWindowRestoration"] }
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGDataProvider", "CGDirectDisplay", "CGError", "CGImage"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSDictionary", "NSNotification", "NSObject", "NSOperation", "NSString", "NSValue"] }
+raw-window-handle = "0.6.2"
 
 # A test image made from known bytes.
 [target.'cfg(target_os = "macos")'.dev-dependencies]
