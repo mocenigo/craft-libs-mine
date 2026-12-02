@@ -498,9 +498,16 @@ impl<C: Container> ShapeHooks<C> for BodyHooks<'_> {
                 // A positive wheel moves the offset back on y, and on x in left-to-right flow.
                 let (positive, negative) = if rtl { (Vec2::new(after.x, before.y), Vec2::new(before.x, after.y)) } else { (before, after) };
                 if vertical || horizontal {
+                    // One gesture, one view: a sideways-only region takes the wheel only as far down as its content
+                    // reaches, so a row whose body runs on below it (the ribbon's) does not take a swipe made over the
+                    // views under it.
+                    let mut over = at;
+                    if !scroll.vertical_on() && self.last_extent.1 > 0.0 {
+                        over.max.y = over.max.y.min(at.min.y + self.last_extent.1);
+                    }
                     wheel::register(
                         &ctx,
-                        WheelTaker::new(pcx.id, at)
+                        WheelTaker::new(pcx.id, over)
                             .vertical(vertical)
                             .horizontal(horizontal)
                             .scrolls(true)
