@@ -122,6 +122,7 @@ fn fit_shape(shape: &mut Shape, frame: Rect, radius: CornerRadius) {
 pub(crate) struct SurfaceSlot {
     painter: Painter,
     slot: ShapeIdx,
+    corners: Corners,
 }
 
 impl SurfaceSlot {
@@ -133,12 +134,24 @@ impl SurfaceSlot {
             painter.set_clip_rect(ui.ctx().content_rect());
         }
         let slot = painter.add(Shape::Noop);
-        SurfaceSlot { painter, slot }
+        SurfaceSlot { painter, slot, corners: Corners::All }
+    }
+
+    /// A surface that fills an OS window: square, so it meets the window's title bar edge to edge; the window
+    /// rounds its own corners.
+    pub(crate) fn square(mut self) -> Self {
+        self.corners = Corners::None;
+        self
+    }
+
+    /// Whether [`square`](Self::square) made the surface square.
+    pub(crate) fn is_square(&self) -> bool {
+        self.corners == Corners::None
     }
 
     /// Paints the surface `kind` over `rect`, kept to its layer's frame ([`frame_surfaces`]).
     pub(crate) fn paint(&self, tokens: &UiTokens, kind: SurfaceKind, rect: Rect, direction: Direction) {
-        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, Corners::All, direction, self.painter.pixels_per_point());
+        let mut shapes = Surface::shapes(&surface_style(tokens, kind), None, rect, self.corners, direction, self.painter.pixels_per_point());
         fit_to_frame(self.painter.ctx(), self.painter.layer_id(), &mut shapes);
         self.painter.set(self.slot, Shape::Vec(shapes));
     }

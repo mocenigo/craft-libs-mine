@@ -1250,6 +1250,30 @@ fn the_os_title_bar_stands_for_a_header_only_in_an_os_framed_window() {
     assert!(header_ran(&layer, WindowChrome::Native), "the layer keeps the header");
 }
 
+/// A dialog surface that fills an OS window of its own is square, so it meets the title bar edge to edge; the same
+/// dialog as a layer keeps its rounded corners.
+#[trial]
+fn a_surface_filling_an_os_window_has_square_corners() {
+    let rounded = |windows: &Windows| {
+        let mut out = None;
+        for _ in 0..3 {
+            out = Some(windows.frame(vec![], vec![], |ui| {
+                let mount = Mount::viewport_with(Overlay::floating(), WindowSpec::dialog().chrome(WindowChrome::Native));
+                let props = ContainerProps::new().mount(mount).surface(craft_ui::style::SurfaceKind::Dialog);
+                Modal { common: Common::new(), props }.label("Prefs").id_salt("prefs").show(ui, |_, _| {});
+            }));
+        }
+        out.expect("a frame").shapes.iter().flat_map(|(_, shapes)| shapes).any(|shape| match shape {
+            egui::Shape::Rect(rect) => rect.corner_radius.nw > 0 && rect.rect.width() >= 120.0,
+            _ => false,
+        })
+    };
+    assert!(!rounded(&Windows::new()), "the OS window's surface is square");
+    let layer = Windows::new();
+    layer.root_info(ViewportInfo { fullscreen: Some(true), ..ViewportInfo::default() });
+    assert!(rounded(&layer), "the layer standing in for the window keeps its rounded corners");
+}
+
 /// A window sized by its content sends no size before it has reported its place, so it never opens at what its body
 /// took in room the OS has not given; once it has reported, it takes its content's size.
 #[trial]

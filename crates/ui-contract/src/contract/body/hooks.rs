@@ -1381,7 +1381,10 @@ impl BodyHooks<'_> {
             crate::layout::report_held(&ctx, column, id, crate::layout::HeldKind::Column, self.room.x);
         }
         let regions = self.regions(props, inner, pad, room, rtl, self.measured_sizes(), real).below(core.content_rect.min.y + band);
-        let surface_slot = SurfaceSlot::reserve(ui, matches!(props.mount, Mount::Layer(_)));
+        let mut surface_slot = SurfaceSlot::reserve(ui, matches!(props.mount, Mount::Layer(_)));
+        if matches!(&props.mount, Mount::Viewport { spec, .. } if windows::mount_window(&ctx, id, spec.as_ref())) {
+            surface_slot = surface_slot.square();
+        }
         let band_slot = ui.painter().add(Shape::Noop);
         let window = window_instance(props, id).filter(|window| *window != id);
         if real {
@@ -2069,7 +2072,7 @@ impl BodyHooks<'_> {
         }
         if let Some(fill) = props.header.and_then(|header| header.fill) {
             let style = surface_style(&env.tokens, props.surface.unwrap_or(SurfaceKind::Panel));
-            let radius = CornerRadius { sw: 0, se: 0, ..style.radius };
+            let radius = if plan.surface_slot.is_square() { CornerRadius::ZERO } else { CornerRadius { sw: 0, se: 0, ..style.radius } };
             ui.painter().set(plan.band_slot, Shape::rect_filled(plan.regions.header, radius, band_color(&env.tokens, fill)));
         }
         paint_rules(ui, env, &plan.regions);
