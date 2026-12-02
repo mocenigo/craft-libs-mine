@@ -16,6 +16,7 @@ use objc2_app_kit::{NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNoti
 use objc2_foundation::{NSNotification, NSNotificationCenter};
 
 pub mod display;
+pub mod key_window;
 pub mod save_panel;
 
 /// Calls `on_change(true)` when a menu begins tracking (`NSMenuDidBeginTrackingNotification`) and `on_change(false)`

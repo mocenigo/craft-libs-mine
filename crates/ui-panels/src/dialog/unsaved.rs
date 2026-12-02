@@ -78,6 +78,8 @@ pub struct UnsavedChangesDialog {
     icon: Option<IconId>,
     /// The app's word for the Don't Save button, replacing the catalog's.
     dont_save: Option<Label>,
+    /// The question goes to the system's sheet: `None` until the first pass decides, then whether it does.
+    native: Option<bool>,
 }
 
 impl UnsavedChangesDialog {
@@ -98,6 +100,7 @@ impl UnsavedChangesDialog {
             note: None,
             icon: None,
             dont_save: None,
+            native: None,
         }
     }
 
@@ -264,6 +267,9 @@ impl StackDialog for UnsavedChangesDialog {
     }
 
     fn show(&mut self, ui: &mut Ui, _: &DialogStack) -> Option<DialogResult<UnsavedAnswer>> {
+        if let Some(answer) = self.ask_natively(ui) {
+            return answer.map(|answer| DialogResult::Ok(self.answer(answer)));
+        }
         self.present(ui, true).answer.map(DialogResult::Ok)
     }
 
@@ -301,6 +307,82 @@ impl StackDialog for UnsavedChangesDialog {
             _ => return Err(FieldRefusal::Unknown.message(field)),
         }
         Ok(())
+    }
+}
+
+impl UnsavedChangesDialog {
+    /// On macOS, asks in the system's sheet on the window the user acts in: `Some(None)` while it is up, `Some(answer)`
+    /// once answered, `None` to draw the dialog instead. The drawn one stays for reverting, under automation and when
+    /// the sheet can't show (no running app or window, as in tests); "Apply to All" is the drawn dialog's alone.
+    #[cfg(target_os = "macos")]
+    fn ask_natively(&mut self, ui: &Ui) -> Option<Option<CloseAnswer>> {
+        use rfd::{AsyncMessageDialog, MessageButtons, MessageDialogResult, MessageLevel};
+        use std::future::Future;
+        use std::pin::Pin;
+        use std::task::{Context as TaskContext, Poll, Wake, Waker};
+        type Sheet = Pin<Box<dyn Future<Output = MessageDialogResult>>>;
+        thread_local! { static SHEETS: std::cell::RefCell<std::collections::HashMap<DialogId, Sheet>> = Default::default(); }
+        struct Repaint(Context);
+        impl Wake for Repaint {
+            fn wake(self: std::sync::Arc<Self>) {
+                self.0.request_repaint();
+            }
+        }
+
+        let host = crate::runtime::windows::WindowHost::of(ui.ctx());
+        if !*self.native.get_or_insert(self.scope != CloseScope::Revert && !self.offers_apply_to_all() && !host.injected_pass()) {
+            return None;
+        }
+        let env = Env::of(ui);
+        let (words, common) = (env.words::<DialogWords>(), env.words::<CommonWords>());
+        let save = words.unsaved_save.as_str().to_owned();
+        let dont_save = self.dont_save.as_ref().unwrap_or(&words.unsaved_dont_save).as_str().to_owned();
+        // One sheet for each window's question: every unsaved-changes dialog has the same id.
+        let key = self.id.with(ui.ctx().viewport_id());
+        let answer = SHEETS.with_borrow_mut(|sheets| {
+            let sheet = match sheets.entry(key) {
+                std::collections::hash_map::Entry::Occupied(sheet) => sheet.into_mut(),
+                std::collections::hash_map::Entry::Vacant(slot) => {
+                    // No key window (no running app, as in tests): the drawn dialog asks.
+                    let parent = craft_appkit::key_window::KeyWindow::find()?;
+                    let template = if self.scope == CloseScope::Quit { &words.unsaved_quitting } else { &words.unsaved_closing };
+                    let message = self.message.clone().unwrap_or_else(|| Label::from(template.fill(&[("name", self.name.as_str())])));
+                    let title = self.title.clone().unwrap_or_else(|| words.unsaved_title.clone());
+                    let buttons = MessageButtons::YesNoCancelCustom(save.clone(), dont_save.clone(), common.cancel.as_str().to_owned());
+                    let sheet = AsyncMessageDialog::new()
+                        .set_level(MessageLevel::Warning)
+                        .set_title(title.as_str())
+                        .set_description(message.as_str())
+                        .set_buttons(buttons)
+                        .set_parent(&parent)
+                        .show();
+                    slot.insert(Box::pin(sheet))
+                }
+            };
+            let waker = Waker::from(std::sync::Arc::new(Repaint(ui.ctx().clone())));
+            match sheet.as_mut().poll(&mut TaskContext::from_waker(&waker)) {
+                Poll::Pending => Some(None),
+                Poll::Ready(answer) => {
+                    sheets.remove(&key);
+                    Some(Some(answer))
+                }
+            }
+        });
+        match answer {
+            None => {
+                self.native = Some(false);
+                None
+            }
+            Some(None) => Some(None),
+            Some(Some(MessageDialogResult::Custom(label))) if label == save => Some(Some(CloseAnswer::Save)),
+            Some(Some(MessageDialogResult::Custom(label))) if label == dont_save => Some(Some(CloseAnswer::DontSave)),
+            Some(Some(_)) => Some(Some(CloseAnswer::Cancel)),
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn ask_natively(&mut self, _: &Ui) -> Option<Option<CloseAnswer>> {
+        None
     }
 }
 

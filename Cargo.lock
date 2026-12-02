@@ -2040,6 +2040,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
+ "raw-window-handle",
 ]
 
 [[package]]
@@ -4655,6 +4656,7 @@ dependencies = [
 name = "craft-ui-panels"
 version = "0.1.0"
 dependencies = [
+ "craft-appkit",
  "craft-behavior",
  "craft-host",
  "craft-i18n",
@@ -4665,6 +4667,7 @@ dependencies = [
  "craft-ui-panels",
  "craft-ui-widgets",
  "egui",
+ "rfd",
  "serde",
  "serde_json",
  "toml",

@@ -872,6 +872,20 @@ fn the_unsaved_question_can_ask_as_a_document_app_does() {
     assert!(fixture.texts().iter().any(|run| run.text.contains("before closing?")), "the app's title is shown");
 }
 
+/// On a Mac the question goes to the system's sheet; where the sheet can't show (no running app, as here) the drawn
+/// dialog asks instead, with its buttons.
+#[trial]
+fn the_unsaved_question_is_drawn_when_the_system_sheet_is_unavailable() {
+    let host = Rc::new(RefCell::new(DialogHost::new()));
+    let mut fixture = running(&host);
+    fixture.os(Os::Mac);
+    host.borrow_mut().open(UnsavedChangesDialog::new(CloseScope::Close, "poster.pdf"));
+    fixture.idle(6);
+    for name in ["Save", "Don't Save", "Cancel"] {
+        assert!(fixture.by_label(name).is_some(), "{name:?} is drawn");
+    }
+}
+
 /// A row that fills the dialog's width and spreads its children (a count at the start, a Remove button at the end)
 /// puts them apart, the last at the row's end edge, not on top of each other.
 #[trial]
