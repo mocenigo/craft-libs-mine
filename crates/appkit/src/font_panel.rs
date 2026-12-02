@@ -222,6 +222,11 @@ impl FontPanel {
         FontPanel { target: FontTarget::new(mtm, tx, Box::new(wake)), picks, shown: RefCell::new(None), opened: Cell::new(false) }
     }
 
+    /// [`new`](Self::new) when called on the main thread, else `None`.
+    pub fn on_main_thread(wake: impl Fn() + 'static) -> Option<Self> {
+        MainThreadMarker::new().map(|mtm| Self::new(mtm, wake))
+    }
+
     /// Hides the panel's shadow controls, for an app whose text has no shadow.
     pub fn hide_shadow(&self) {
         let modes = self.target.ivars().modes.get();

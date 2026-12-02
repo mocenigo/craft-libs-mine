@@ -20,6 +20,8 @@ pub use craft_ai_core as ai_core;
 pub use craft_android_res as android_res;
 #[cfg(feature = "anicraft-format")]
 pub use craft_anicraft_format as anicraft_format;
+#[cfg(all(feature = "appkit", target_os = "macos"))]
+pub use craft_appkit as appkit;
 #[cfg(feature = "assuan")]
 pub use craft_assuan as assuan;
 #[cfg(feature = "atomic")]
