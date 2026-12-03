@@ -385,10 +385,9 @@ impl<S> Placed<'_, S> {
     }
 
     /// The slot's extent along its edge: its size, or the default of its edge. A slot sized by its content takes the
-    /// extent `measured` holds for it, the default of its edge until it has one. An [unzoomed](Slot::unzoomed) slot
-    /// takes it at the platform's scale, whatever the interface size `zoom` is.
-    fn extent(&self, tokens: &UiTokens, measured: &[(SlotKey, f32)], zoom: f32) -> f32 {
-        let extent = match self.slot.slot_size() {
+    /// extent `measured` holds for it, the default of its edge until it has one.
+    fn extent(&self, tokens: &UiTokens, measured: &[(SlotKey, f32)]) -> f32 {
+        match self.slot.slot_size() {
             Some(SlotSize::Content) => measured
                 .iter()
                 .find(|(key, _)| *key == self.slot.key())
@@ -396,8 +395,7 @@ impl<S> Placed<'_, S> {
                 .unwrap_or_else(|| self.edge_size().resolve(tokens)),
             Some(size) => size.resolve(tokens),
             None => self.edge_size().resolve(tokens),
-        };
-        if self.slot.is_unzoomed() { extent / zoom } else { extent }
+        }
     }
 }
 
@@ -728,13 +726,8 @@ impl<'a, S> AppShell<'a, S> {
 
     /// The status bar, a bottom slot keyed `"status"` that never reveals and stays shown while the user hides the
     /// editor's chrome in standard screen mode.
-    pub fn status(self, visible: bool, version: impl Fn(&S) -> Option<u64> + 'a, add: impl FnMut(&mut Ui, &mut BodyCx<'_>, &mut S) + 'a) -> Self {
-        self.status_with(Slot::new(keys::STATUS), visible, version, add)
-    }
-
-    /// The status bar with a slot of your own ([`Slot::unzoomed`], say): the same place and words as [`status`](Self::status).
-    pub fn status_with(mut self, slot: Slot, visible: bool, version: impl Fn(&S) -> Option<u64> + 'a, add: impl FnMut(&mut Ui, &mut BodyCx<'_>, &mut S) + 'a) -> Self {
-        let slot = slot.visible(visible);
+    pub fn status(mut self, visible: bool, version: impl Fn(&S) -> Option<u64> + 'a, add: impl FnMut(&mut Ui, &mut BodyCx<'_>, &mut S) + 'a) -> Self {
+        let slot = Slot::new(keys::STATUS).visible(visible);
         self.slots.push(Placed {
             slot,
             edge: PaneEdge::Bottom,
@@ -863,8 +856,6 @@ impl<'a, S> AppShell<'a, S> {
         }
         let shell_body = |ui: &mut Ui, cx: &mut BodyCx<'_>| {
             let ctx = ui.ctx().clone();
-            // The interface size: an unzoomed slot takes its room at the platform's scale, divided by it.
-            let zoom = ctx.zoom_factor();
             let viewport = pass::current_viewport(&ctx);
             let mut kept = cx.keep::<ShellState>().clone();
 
@@ -921,7 +912,7 @@ impl<'a, S> AppShell<'a, S> {
                     .map(|(placed, _)| Claim {
                         key: placed.slot.key(),
                         edge: placed.edge,
-                        extent: placed.extent(&tokens, &kept.measured, zoom),
+                        extent: placed.extent(&tokens, &kept.measured),
                         overlay: !paged && covers(&placed.slot, only || (bars && placed.bars)),
                     })
                     .collect();
@@ -998,7 +989,7 @@ impl<'a, S> AppShell<'a, S> {
                 let at = claims.iter().position(|claim| claim.key == key && claim.edge == PaneEdge::Bottom)?;
                 Some(popups_above(&claims[..at]))
             };
-            let bar_extent = slots.iter().find(|placed| placed.options).map(|placed| placed.extent(&tokens, &kept.measured, zoom));
+            let bar_extent = slots.iter().find(|placed| placed.options).map(|placed| placed.extent(&tokens, &kept.measured));
             let mut landed = None;
             let mut floated: Vec<(RevealEdge, Rect)> = Vec::new();
 
@@ -1037,7 +1028,7 @@ impl<'a, S> AppShell<'a, S> {
                         let place = SlotPlace {
                             key,
                             edge: placed.edge,
-                            extent: placed.extent(&tokens, &measured_before, zoom),
+                            extent: placed.extent(&tokens, &measured_before),
                             room: if floats {
                                 regions.body
                             } else if by_content {

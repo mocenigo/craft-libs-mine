@@ -69,26 +69,13 @@ pub struct Slot {
     label: Option<Label>,
     screen_bar: bool,
     drops: bool,
-    unzoomed: bool,
 }
 
 impl Slot {
     /// A slot with a key that is stable and unique in the window. It is visible and does not show in a reveal. Without a
     /// [`size`](Self::size) it takes the default of its edge: the title bar, options bar, status bar or rail width.
     pub fn new(key: SlotKey) -> Self {
-        Self { key, size: None, visible: true, reveal: false, label: None, screen_bar: false, drops: false, unzoomed: false }
-    }
-
-    /// The slot takes its size at the platform's scale, whatever the interface size (the window's zoom): the room a bar
-    /// drawn by a pane keeps, as a macOS title bar and status bar keep the size the traffic lights are drawn at.
-    pub fn unzoomed(mut self) -> Self {
-        self.unzoomed = true;
-        self
-    }
-
-    /// Whether the slot takes its size at the platform's scale ([`unzoomed`](Self::unzoomed)).
-    pub fn is_unzoomed(&self) -> bool {
-        self.unzoomed
+        Self { key, size: None, visible: true, reveal: false, label: None, screen_bar: false, drops: false }
     }
 
     /// The size along the slot's edge, in place of the default of the edge.
