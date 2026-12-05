@@ -670,6 +670,7 @@ impl DialogHost {
                 continue;
             }
             let place = self.stack.ids().position(|open| open == id).unwrap_or_default();
+            let scope = id.with(self.stack.ids().take(place).filter(|&under| under == id).count());
             // Each document window has its own host and opens the same dialog under the same key: its window's id
             // takes the document window's, or two documents' panels would share one OS window.
             let viewport = egui::ViewportId::from_hash_of(("craft_windowed_dialog", ctx.viewport_id(), id));
@@ -696,13 +697,12 @@ impl DialogHost {
                 let mut close = ui.input(|i| i.viewport().close_requested());
                 let DialogHost { stack, open, .. } = &mut *self;
                 let dialog = &mut open[at];
-                let ui_ctx = ui.ctx().clone();
                 // The window is the dialog's frame: its background, then the content inside its margins.
                 ui.painter().rect_filled(ui.max_rect(), 0.0, ui.visuals().panel_fill);
                 let margin = egui::Margin::same(WINDOW_MARGIN);
                 let framed = egui::Frame::new()
                     .inner_margin(margin)
-                    .show(ui, |ui| crate::runtime::overlay::stack_place(&ui_ctx, place, id, || dialog.show_erased(ui, stack)));
+                    .show(ui, |ui| crate::runtime::overlay::stack_place(ui, place, id, scope, |ui| dialog.show_erased(ui, stack)));
                 let shown = framed.inner;
                 let child = dialog.take_child_erased();
                 // The content's size with the margins; it never asks for more than it has, so it settles. A sizing
