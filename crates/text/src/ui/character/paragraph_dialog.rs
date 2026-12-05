@@ -314,6 +314,7 @@ pub struct ParagraphAnswer {
 /// - Keys: Enter is OK, Esc Cancel.
 #[derive(craft_ui::contract::Pattern)]
 pub struct ParagraphDialog {
+    key: Option<String>,
     format: ParagraphFormat,
     unit: DocUnit,
     word: bool,
@@ -331,9 +332,17 @@ pub struct ParagraphDialog {
 }
 
 impl ParagraphDialog {
+    /// Associates the host's result, including cancellation, with this command key.
+    #[must_use]
+    pub fn key(mut self, key: String) -> Self {
+        self.key = Some(key);
+        self
+    }
+
     /// A dialog editing `format`, with lengths in inches.
     pub fn new(format: ParagraphFormat) -> Self {
         ParagraphDialog {
+            key: None,
             opened: format.clone(),
             format,
             unit: DocUnit::new(UnitKind::Inches, UnitKind::POINTS_PER_INCH),
@@ -1010,6 +1019,10 @@ impl ParagraphDialog {
 
 impl StackDialog for ParagraphDialog {
     type Result = ParagraphAnswer;
+
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
 
     fn id(&self) -> DialogId {
         dialog_id("paragraph")

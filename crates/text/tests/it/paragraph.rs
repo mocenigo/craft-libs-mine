@@ -1,12 +1,18 @@
 //! The Word Paragraph dialog's pages: a check box whose paragraphs differ stays mixed across page switches until clicked;
 //! the contextual spacing box.
 
-use craft_behavior::Mixed;
-use craft_text::ui::character::{AsianTypography, LineBreakOptions, ParagraphDialog, ParagraphFormat, ParagraphTab};
+use craft_behavior::{Mixed, Proposal};
+use craft_text::ui::character::{
+    AsianTypography, LineBreakOptions, ParagraphControls, ParagraphDialog, ParagraphFormat, ParagraphTab, ParagraphValues,
+};
 use craft_text::ui::tabs_dialog::TabStopsDialog;
+use craft_ui::buttons::Button;
+use craft_ui::contract::{Props as _, Show as _, ShowContainer as _};
 use craft_ui::dialog::{DialogStack, StackDialog as _};
+use craft_ui::layout_components::Stack;
 use craft_ui::testing::{Fixture, trial};
-use std::cell::RefCell;
+use egui::{Rect, Ui, Vec2};
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 fn toggled(fixture: &Fixture, label: &str) -> Option<Mixed<bool>> {
@@ -218,4 +224,6 @@ fn enters_in_default_tab_stops(typed: Option<&str>, rerun: bool) -> (bool, bool)
 fn enter_in_a_field_only_clicked_into_or_in_a_rerun_frame_leaves_the_dialog_open() {
     assert_eq!(enters_in_default_tab_stops(None, false), (false, true), "clicked into, not edited");
     assert_eq!(enters_in_default_tab_stops(Some("50"), true), (false, true), "edited, the Enter's frame run twice");
+}
+
 }
