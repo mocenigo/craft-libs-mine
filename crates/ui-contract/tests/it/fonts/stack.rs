@@ -327,6 +327,9 @@ fn the_default_fonts_draw_the_macos_key_symbols() {
     for family in [FontRef::proportional(), FontRef::named(craft_ui::fonts::SEMIBOLD), FontRef::monospace()] {
         let missing = craft_ui::fonts::missing_glyphs(&stack, &family, keys, false);
         assert!(missing.is_empty(), "{family:?} lacks {missing:?}");
+    }
+}
+
 /// The embedded Inter subsets keep their TrueType hinting tables so skrifa runs Inter's native bytecode
 /// interpreter (`Engine::AutoFallback`) instead of falling back to the generic autohinter, and retain
 /// an outline on `.notdef` so missing characters show a visible tofu box.
