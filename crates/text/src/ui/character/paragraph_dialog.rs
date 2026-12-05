@@ -31,6 +31,7 @@ use craft_ui::dialog::{
 use craft_ui::display::Text;
 use craft_ui::form::{Field, FieldGroup, Help};
 use craft_ui::layout_components::Stack;
+use craft_ui::notices::{Notice, NoticeLayout};
 use craft_ui::pickers::Select;
 use craft_ui::primitives::TextRun;
 use craft_ui::runtime::env::{Env, Label, UnitKind, Units};
@@ -75,6 +76,7 @@ craft_ui::words! {
         preview: "paragraphDialog.preview" = "Preview";
         tabs: "paragraphDialog.tabs" = "Tabs…";
         at_least: "paragraphDialog.atLeast" = "At least";
+        auto: "paragraphDialog.auto" = "Auto";
         sample: "paragraphDialog.sample" = "Sample Text";
         out_of_range: template "paragraphDialog.outOfRange" = "{field} must be from {min} to {max}";
         indents_and_spacing: "paragraphDialog.tabIndents" = "Indents and Spacing";
@@ -153,6 +155,8 @@ pub enum SpacingKind {
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum LineSpacing {
+    /// The font's own line height; it replaces the `Multiple(0.0)` sentinel.
+    Auto,
     /// A multiple of single spacing: Single is 1, 1.5 lines 1.5, Double 2, Multiple any other.
     Multiple(f32),
     /// A fixed distance, points.
@@ -310,6 +314,7 @@ pub struct ParagraphAnswer {
 /// - Keys: Enter is OK, Esc Cancel.
 #[derive(craft_ui::contract::Pattern)]
 pub struct ParagraphDialog {
+    key: Option<String>,
     format: ParagraphFormat,
     unit: DocUnit,
     word: bool,
@@ -327,9 +332,17 @@ pub struct ParagraphDialog {
 }
 
 impl ParagraphDialog {
+    /// Associates the host's result, including cancellation, with this command key.
+    #[must_use]
+    pub fn key(mut self, key: String) -> Self {
+        self.key = Some(key);
+        self
+    }
+
     /// A dialog editing `format`, with lengths in inches.
     pub fn new(format: ParagraphFormat) -> Self {
         ParagraphDialog {
+            key: None,
             opened: format.clone(),
             format,
             unit: DocUnit::new(UnitKind::Inches, UnitKind::POINTS_PER_INCH),
@@ -409,6 +422,7 @@ const CANCEL: usize = 1;
 /// The entries of Line spacing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LinePreset {
+    Auto,
     Single,
     OneAndHalf,
     Double,
@@ -420,6 +434,7 @@ enum LinePreset {
 impl LinePreset {
     fn of(spacing: LineSpacing) -> Self {
         match spacing {
+            LineSpacing::Auto => LinePreset::Auto,
             LineSpacing::Multiple(1.0) => LinePreset::Single,
             LineSpacing::Multiple(1.5) => LinePreset::OneAndHalf,
             LineSpacing::Multiple(2.0) => LinePreset::Double,
@@ -431,9 +446,11 @@ impl LinePreset {
 
     /// The spacing choosing this entry gives when `current` was set.
     fn choose(self, current: Option<LineSpacing>) -> LineSpacing {
-        let at = current.map(at_value);
+        // An Auto current has no amount, so the fallbacks apply.
+        let at = current.and_then(at_value);
         let distance = at.filter(|x| *x > MULTIPLE_LIMIT).unwrap_or(DEFAULT_DISTANCE);
         match self {
+            LinePreset::Auto => LineSpacing::Auto,
             LinePreset::Single => LineSpacing::Multiple(1.0),
             LinePreset::OneAndHalf => LineSpacing::Multiple(1.5),
             LinePreset::Double => LineSpacing::Multiple(2.0),
@@ -456,20 +473,25 @@ fn spacing_bounds(kind: SpacingKind) -> (f32, f32) {
 /// The bounds of At for a line spacing, in lines or points.
 fn at_bounds(spacing: LineSpacing) -> (f32, f32) {
     match spacing {
+        // Auto has no At: the bounds of no spacing.
+        LineSpacing::Auto => (0.0, MAX_POINTS),
         LineSpacing::Multiple(_) => (MIN_MULTIPLE, MAX_MULTIPLE),
         LineSpacing::Exactly(_) => (MIN_EXACT, MAX_POINTS),
         LineSpacing::AtLeast(_) => (0.0, MAX_POINTS),
     }
 }
 
-fn at_value(spacing: LineSpacing) -> f32 {
+/// The amount At shows for a line spacing; Auto has none.
+fn at_value(spacing: LineSpacing) -> Option<f32> {
     match spacing {
-        LineSpacing::Multiple(x) | LineSpacing::Exactly(x) | LineSpacing::AtLeast(x) => x,
+        LineSpacing::Auto => None,
+        LineSpacing::Multiple(x) | LineSpacing::Exactly(x) | LineSpacing::AtLeast(x) => Some(x),
     }
 }
 
 fn with_at(spacing: LineSpacing, at: f32) -> LineSpacing {
     match spacing {
+        LineSpacing::Auto => LineSpacing::Auto,
         LineSpacing::Multiple(_) => LineSpacing::Multiple(at),
         LineSpacing::Exactly(_) => LineSpacing::Exactly(at),
         LineSpacing::AtLeast(_) => LineSpacing::AtLeast(at),
@@ -536,7 +558,7 @@ impl ParagraphDialog {
     fn enabled(&self, row: Row) -> bool {
         match row {
             Row::By => matches!(self.format.special, Some(SpecialIndent::FirstLine | SpecialIndent::Hanging)),
-            Row::At => self.format.line_spacing.is_some(),
+            Row::At => matches!(self.format.line_spacing, Some(l) if at_value(l).is_some()),
             _ => true,
         }
     }
@@ -560,7 +582,7 @@ impl ParagraphDialog {
             Row::By => f.by,
             Row::SpaceBefore => f.space_before,
             Row::SpaceAfter => f.space_after,
-            Row::At => f.line_spacing.map(at_value),
+            Row::At => f.line_spacing.and_then(at_value),
         }
     }
 
@@ -579,7 +601,12 @@ impl ParagraphDialog {
                 f.space_after_kind = if value == self.opened.space_after { self.opened.space_after_kind } else { SpacingKind::Points };
             }
             // An emptied At keeps the spacing's number.
-            Row::At => f.line_spacing = f.line_spacing.map(|l| with_at(l, value.unwrap_or_else(|| at_value(l)))),
+            Row::At => {
+                f.line_spacing = f.line_spacing.map(|l| match value.or_else(|| at_value(l)) {
+                    Some(at) => with_at(l, at),
+                    None => l,
+                })
+            }
         }
     }
 
@@ -641,8 +668,18 @@ impl ParagraphDialog {
         self.word && self.format.breaks.is_some() && self.format.asian.is_some()
     }
 
-    /// Adds a Tabs page showing `tabs`'s content, in place of the Tabs… button; OK's answer carries its stops
-    /// ([`ParagraphAnswer::tabs`]). For a dialog in a window of its own, where a second window for Tabs would be one
+    /// Whether the Tabs page shows, in place of the Tabs… button: only with the pages' strip to reach it.
+    fn tabs_shown(&self) -> bool {
+        self.tabs.is_some() && self.paged()
+    }
+
+    /// Whether the dialog's values are still those of the refused `answer`: the format and the Tabs page's stops.
+    fn matches(&self, answer: &ParagraphAnswer) -> bool {
+        answer.format == self.format && self.tabs.as_ref().zip(answer.tabs.as_ref()).is_none_or(|(tabs, refused)| tabs.matches(refused))
+    }
+
+    /// Adds a Tabs page showing `tabs`'s content, in place of the Tabs… button when the dialog shows Word's pages (a
+    /// dialog without them keeps the button); OK's answer carries its stops ([`ParagraphAnswer::tabs`]). For a dialog in a window of its own, where a second window for Tabs would be one
     /// window too many.
     #[must_use]
     pub fn tabs_page(mut self, tabs: TabStopsDialog) -> Self {
@@ -699,7 +736,7 @@ impl ParagraphDialog {
         let out = strip
             .show_items(ui, &source, &mut |key, _| Tab::new(tabs.iter().find(|tab| tab.0 == *key).map_or_else(String::new, |tab| tab.1.clone())));
         for event in out.response.events {
-            if let CollectionEvent::Selection(SelectionChange::Set(keys)) = event
+            if let CollectionEvent::Selection { change: SelectionChange::Set(keys), .. } = event
                 && let Some(chosen) = keys.last()
             {
                 self.tab = *chosen;
@@ -826,12 +863,17 @@ impl ParagraphDialog {
         self.field(ui, scope, Row::SpaceAfter, &words.spacing_after, valid);
 
         let current = self.format.line_spacing.map(LinePreset::of);
-        let mut entries = vec![
+        let mut entries = Vec::new();
+        // Auto is the text's own spacing: offered only to a format that opened with it, so it can be chosen back.
+        if self.opened.line_spacing == Some(LineSpacing::Auto) {
+            entries.push(Entry::new(LinePreset::Auto, words.auto.clone()));
+        }
+        entries.extend([
             Entry::new(LinePreset::Single, words.single.clone()),
             Entry::new(LinePreset::OneAndHalf, words.one_and_half.clone()),
             Entry::new(LinePreset::Double, words.double.clone()),
             Entry::new(LinePreset::Multiple, words.multiple.clone()),
-        ];
+        ]);
         if self.word || current == Some(LinePreset::AtLeast) {
             entries.push(Entry::new(LinePreset::AtLeast, words.at_least.clone()));
         }
@@ -899,14 +941,28 @@ impl ParagraphDialog {
     }
 
     /// The bare content: the pages beside the button column; the button picked, if any.
-    fn show_bare(&mut self, ui: &mut Ui, scope: &Scope<'_>, valid: &Cell<bool>, labels: &[Label], waiting: bool) -> Option<usize> {
+    fn show_bare(
+        &mut self,
+        ui: &mut Ui,
+        scope: &Scope<'_>,
+        valid: &Cell<bool>,
+        labels: &[Label],
+        waiting: bool,
+        refusal: Option<Label>,
+    ) -> Option<usize> {
         let mut picked = None;
+        // The body applies this pass's edits before the keys are read: the state before it says whether a key ended a
+        // tab stop's position edit, the state after whether one began.
+        let editing = self.tabs.as_ref().is_some_and(TabStopsDialog::editing);
         // The pages take a fixed width, as the dialog's do, so a window that follows its content keeps one width and
         // follows only the height of the page shown (the preview fills what it is given).
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
                 ui.set_width(BARE_PAGE_WIDTH);
                 self.body(ui, scope, valid);
+                if let Some(reason) = refusal {
+                    Notice::new(Tone::Bad, reason).layout(NoticeLayout::Inline).show(ui);
+                }
             });
             ui.vertical(|ui| {
                 ui.set_width(BARE_BUTTON_WIDTH);
@@ -920,11 +976,13 @@ impl ParagraphDialog {
                 }
             });
         });
+        let editing = editing || self.tabs.as_ref().is_some_and(TabStopsDialog::editing);
         let keys = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         picked.or(match keys {
+            // An Enter or Escape that begins or ends a tab stop's position edit is the edit's, not the dialog's.
+            _ if editing => None,
             (_, true) => Some(CANCEL),
-            // Enter in a tab stop's position ends that edit, not the dialog.
-            (true, _) if valid.get() && !waiting && !self.tabs.as_ref().is_some_and(TabStopsDialog::editing) => Some(OK),
+            (true, _) if valid.get() && !waiting => Some(OK),
             _ => None,
         })
     }
@@ -954,6 +1012,10 @@ impl ParagraphDialog {
 impl StackDialog for ParagraphDialog {
     type Result = ParagraphAnswer;
 
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
     fn id(&self) -> DialogId {
         dialog_id("paragraph")
     }
@@ -969,10 +1031,10 @@ impl StackDialog for ParagraphDialog {
         let scope = Scope { words: &words, units: &units };
         let valid = Cell::new(self.out_of_range().is_empty());
         let waiting = self.held.is_waiting();
-        let refused = self.held.refusal().map(|(reason, answer)| (reason.clone(), answer.format.clone()));
+        let refused = self.held.refusal().map(|(reason, answer)| (reason.clone(), answer.clone()));
         let unchanged = Cell::new(true);
         // With the Tabs page, its button goes.
-        let buttons = if self.tabs.is_some() { 2 } else { 3 };
+        let buttons = if self.tabs_shown() { 2 } else { 3 };
         let buttons = [
             FooterButton::new(common.ok.clone(), DialogRole::Accept).stays_open(self.hold),
             FooterButton::new(common.cancel.clone(), DialogRole::Cancel),
@@ -982,10 +1044,11 @@ impl StackDialog for ParagraphDialog {
         .take(buttons);
         if self.bare {
             let labels = [common.ok.clone(), common.cancel.clone(), words.tabs.clone()];
-            let labels = &labels[..if self.tabs.is_some() { 2 } else { 3 }];
-            let picked = self.show_bare(ui, &scope, &valid, labels, waiting);
+            let labels = &labels[..if self.tabs_shown() { 2 } else { 3 }];
+            let notice = refused.as_ref().filter(|(_, answer)| self.matches(answer)).map(|(reason, _)| reason.clone());
+            let picked = self.show_bare(ui, &scope, &valid, labels, waiting, notice);
             // A refused answer stands until a field changes, as in the dialog.
-            if refused.as_ref().is_some_and(|(_, format)| *format != self.format) {
+            if refused.as_ref().is_some_and(|(_, answer)| !self.matches(answer)) {
                 self.held.clear_refusal();
             }
             return match picked {
@@ -1010,8 +1073,8 @@ impl StackDialog for ParagraphDialog {
             .refusal(|| refused.as_ref().filter(|_| unchanged.get()).map(|(reason, _)| reason.clone()))
             .show(ui, |ui, _| {
                 self.body(ui, &scope, &valid);
-                if let Some((_, format)) = &refused {
-                    unchanged.set(*format == self.format);
+                if let Some((_, answer)) = &refused {
+                    unchanged.set(self.matches(answer));
                 }
             });
         if refused.is_some() && !unchanged.get() {
@@ -1193,6 +1256,7 @@ fn sample_plan(format: &ParagraphFormat, width: f32, row_height: f32) -> SampleP
             SpecialIndent::Hanging => (0.0, by),
         };
         let pitch = match f.line_spacing.unwrap_or_default() {
+            LineSpacing::Auto => row_height,
             LineSpacing::Multiple(m) => row_height * m,
             LineSpacing::Exactly(e) => e,
             LineSpacing::AtLeast(a) => row_height.max(a),

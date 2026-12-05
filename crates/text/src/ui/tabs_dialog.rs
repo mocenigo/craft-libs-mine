@@ -10,17 +10,20 @@
 //! ```
 
 use super::length::{DocUnit, length_field, shown};
-use super::ruler::{MAX_POSITION, SAME_POSITION, TabAlign, TabLeader, TabStop};
+use super::ruler::{MAX_POSITION, ParagraphModel, SAME_POSITION, TabAlign, TabLeader, TabStop};
 use craft_behavior::{ColumnKey, ColumnWidth, DisplayOrder, EditEvent, ItemSource, Mixed, Selection, SelectionChange};
-use craft_theme::variant::Variant;
+use craft_theme::variant::{Tone, Variant};
 use craft_ui::buttons::Button;
 use craft_ui::contract::{
     Bind, CollectionEvent, ColumnSpec, Entry, Props as _, SelectMode, Show as _, ShowCollection as _, ShowContainer as _, clicked,
 };
-use craft_ui::dialog::{Dialog, DialogId, DialogResult, DialogStack, HeldAnswer, HeldOk, StackDialog, dialog_id};
+use craft_ui::dialog::{
+    Dialog, DialogId, DialogResult, DialogStack, FieldRefusal, HeldAnswer, HeldOk, StackDialog, dialog_id, serde_fields, set_serde_field,
+};
 use craft_ui::form::Field;
 use craft_ui::layout_components::Row;
 use craft_ui::list::ListRow;
+use craft_ui::notices::{Notice, NoticeLayout};
 use craft_ui::pickers::Select;
 use craft_ui::runtime::env::{Env, Label, Units};
 use craft_ui::runtime::focus::{self, FocusTarget};
@@ -91,6 +94,17 @@ pub const MAX_STOPS: usize = 64;
 /// The interval Set steps by when the document's is not a positive number: Word's 0.5 in.
 const FALLBACK_INTERVAL: f32 = 36.0;
 
+/// Which parts of the Tabs dialog show.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TabStopsParts {
+    /// All alignments and the Leader column.
+    #[default]
+    All,
+    /// Text-box alignments without the Leader column, preserving existing stops.
+    Basic,
+}
+
 /// The Tabs dialog.
 ///
 /// - The stops are a `Table` (columns Position, Alignment, Leader; one Tab stop with the list keys and single
@@ -104,6 +118,7 @@ const FALLBACK_INTERVAL: f32 = 36.0;
 /// - Keys: Enter is OK unless a field owns it, Escape is Cancel.
 #[derive(craft_ui::contract::Pattern)]
 pub struct TabStopsDialog {
+    key: Option<String>,
     stops: Vec<TabStop>,
     /// The positions the paragraph's stops began at: one that no stop holds any more is cleared in the result.
     basis: Vec<f32>,
@@ -122,14 +137,30 @@ pub struct TabStopsDialog {
     /// the close button (`DialogHost::run_windowed`).
     bare: bool,
     held: HeldAnswer<TabStopsResult>,
+    parts: TabStopsParts,
 }
 
 impl TabStopsDialog {
+    /// Associates the host's result, including cancellation, with this command key.
+    #[must_use]
+    pub fn key(mut self, key: String) -> Self {
+        self.key = Some(key);
+        self
+    }
+
+    /// Chooses the dialog's parts; Basic uses the text-box ruler's alignments without leaders.
+    #[must_use]
+    pub fn parts(mut self, parts: TabStopsParts) -> Self {
+        self.parts = parts;
+        self
+    }
+
     /// The dialog over a paragraph's `stops` and the document's default interval (points).
     pub fn new(mut stops: Vec<TabStop>, default_interval: f32) -> Self {
         stops.retain(|stop| stop.position.is_finite());
         stops.truncate(MAX_STOPS);
         TabStopsDialog {
+            key: None,
             basis: stops.iter().map(|stop| stop.position).collect(),
             stops,
             cleared: Vec::new(),
@@ -142,6 +173,7 @@ impl TabStopsDialog {
             hold: false,
             bare: false,
             held: HeldAnswer::new(),
+            parts: TabStopsParts::default(),
         }
     }
 
@@ -205,8 +237,9 @@ impl TabStopsDialog {
         if !position.is_finite() {
             return;
         }
+        let range = self.position_range();
         let Some(stop) = self.stops.get_mut(at) else { return };
-        stop.position = position.clamp(-MAX_POSITION, MAX_POSITION);
+        stop.position = position.clamp(*range.start(), *range.end());
         let landed = stop.position;
         self.cleared.retain(|gone| (gone - landed).abs() >= SAME_POSITION);
         self.edited = Some(at);
@@ -250,6 +283,18 @@ impl TabStopsDialog {
             }
         }
         cleared
+    }
+
+    fn position_range(&self) -> std::ops::RangeInclusive<f32> {
+        let start = match self.parts {
+            TabStopsParts::All => -MAX_POSITION,
+            TabStopsParts::Basic => 0.0,
+        };
+        start..=MAX_POSITION
+    }
+
+    fn interval_range() -> std::ops::RangeInclusive<f32> {
+        SAME_POSITION..=MAX_POSITION
     }
 }
 
@@ -303,17 +348,32 @@ impl TabStopsDialog {
         self.body(ui, &words, &units);
     }
 
-    /// Whether a stop's position is being edited in place, where Enter ends the edit.
+    /// Whether a stop's position is being edited in place, where Enter and Escape end the edit.
     pub(crate) fn editing(&self) -> bool {
-        self.edited.is_some()
+        self.edited.is_some() || self.draft.is_some()
     }
 
-    /// The bare content: the body above Cancel and OK at its end; the button picked, if any.
-    fn show_bare(&mut self, ui: &mut Ui, words: &TabStopsWords, units: &Units, labels: [Label; 2], waiting: bool) -> Option<usize> {
+    /// The bare content: the body and a refused answer's reason above Cancel and OK at its end; the button picked, if
+    /// any.
+    fn show_bare(
+        &mut self,
+        ui: &mut Ui,
+        words: &TabStopsWords,
+        units: &Units,
+        labels: [Label; 2],
+        waiting: bool,
+        refusal: Option<Label>,
+    ) -> Option<usize> {
         let mut picked = None;
+        // The body applies this pass's edits before the keys are read: the state before it says whether a key ended an
+        // edit, the state after whether one began.
+        let editing = self.editing();
         ui.vertical(|ui| {
             ui.set_width(BARE_WIDTH);
             self.body(ui, words, units);
+            if let Some(reason) = refusal {
+                Notice::new(Tone::Bad, reason).layout(NoticeLayout::Inline).show(ui);
+            }
             ui.add_space(BARE_GAP);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 // Right to left: OK at the end, Cancel before it.
@@ -326,10 +386,13 @@ impl TabStopsDialog {
                 }
             });
         });
+        let editing = editing || self.editing();
         let keys = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         picked.or(match keys {
+            // An Enter or Escape that begins or ends a position edit is the edit's.
+            _ if editing => None,
             (_, true) => Some(CANCEL),
-            (true, _) if !waiting && self.edited.is_none() => Some(OK),
+            (true, _) if !waiting => Some(OK),
             _ => None,
         })
     }
@@ -356,13 +419,71 @@ impl TabStopsDialog {
     }
 
     /// Whether the stops, the cleared positions and the interval are those of `result`.
-    fn matches(&self, result: &TabStopsResult) -> bool {
+    pub(crate) fn matches(&self, result: &TabStopsResult) -> bool {
         self.stops == result.stops && self.cleared_positions() == result.cleared && self.default_interval == result.default_interval
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct JsonFields {
+    stops: Vec<TabStop>,
+    default_interval: f32,
+    selected: Option<usize>,
+}
+
+impl TabStopsDialog {
+    fn fields(&self) -> JsonFields {
+        JsonFields { stops: self.stops.clone(), default_interval: self.default_interval, selected: self.selected }
     }
 }
 
 impl StackDialog for TabStopsDialog {
     type Result = TabStopsResult;
+
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// The stops, default interval and selected index for automation.
+    fn json_fields(&self) -> Option<serde_json::Value> {
+        serde_fields(&self.fields())
+    }
+
+    /// Sets a field; setting stops normalizes them, marks them edited and clears a refusal.
+    fn set_json_field(&mut self, _: &egui::Context, field: &str, value: serde_json::Value) -> Result<(), String> {
+        let mut fields = self.fields();
+        set_serde_field(&mut fields, field, value.clone())?;
+        match field {
+            "stops" => {
+                let range = self.position_range();
+                if fields.stops.len() > MAX_STOPS || fields.stops.iter().any(|stop| !range.contains(&stop.position)) {
+                    return Err(FieldRefusal::Rejects(&value).message(field));
+                }
+                self.selected = fields.selected.filter(|at| *at < fields.stops.len());
+                self.edited = fields.stops.len().checked_sub(1);
+                self.stops = fields.stops;
+                self.draft = None;
+                self.to_edit = false;
+                self.normalize();
+                self.cleared.retain(|gone| !self.stops.iter().any(|stop| (stop.position - gone).abs() < SAME_POSITION));
+            }
+            "default_interval" => {
+                if !Self::interval_range().contains(&fields.default_interval) {
+                    return Err(FieldRefusal::Rejects(&value).message(field));
+                }
+                self.default_interval = fields.default_interval;
+            }
+            "selected" => {
+                if fields.selected.is_some_and(|at| at >= self.stops.len()) {
+                    return Err(FieldRefusal::Rejects(&value).message(field));
+                }
+                self.selected = fields.selected;
+            }
+            _ => return Err(FieldRefusal::Unknown.message(field)),
+        }
+        self.held.clear_refusal();
+        Ok(())
+    }
 
     fn id(&self) -> DialogId {
         dialog_id("tab-stops")
@@ -384,7 +505,8 @@ impl StackDialog for TabStopsDialog {
             FooterButton::new(common.cancel.clone(), DialogRole::Cancel),
         ];
         if self.bare {
-            let picked = self.show_bare(ui, &words, &units, [common.ok.clone(), common.cancel.clone()], waiting);
+            let notice = refused.as_ref().filter(|(_, result)| self.matches(result)).map(|(reason, _)| reason.clone());
+            let picked = self.show_bare(ui, &words, &units, [common.ok.clone(), common.cancel.clone()], waiting, notice);
             // A refused result stands until the stops change, as in the dialog.
             if refused.as_ref().is_some_and(|(_, result)| !self.matches(result)) {
                 self.held.clear_refusal();
@@ -465,7 +587,8 @@ impl TabStopsDialog {
     fn default_row(&mut self, ui: &mut Ui, words: &TabStopsWords) {
         let unit = self.unit;
         let points = Mixed::Same(Some(f64::from(self.default_interval)));
-        let range = f64::from(SAME_POSITION)..=f64::from(MAX_POSITION);
+        let range = Self::interval_range();
+        let range = f64::from(*range.start())..=f64::from(*range.end());
         let edit = Field::new(words.default_stops.clone())
             .show(ui, |ui, _| length_field(unit, words.default_stops.clone(), points, range.clone()).show(ui))
             .inner;
@@ -482,22 +605,38 @@ impl TabStopsDialog {
     /// The stops table: each row edits its stop in place (a position field, an alignment and a leader `Select`); a
     /// selection change moves the selected stop.
     fn table(&mut self, ui: &mut Ui, words: &TabStopsWords, units: &Units) {
-        let columns = vec![
+        let mut columns = vec![
             ColumnSpec::new(POSITION, words.position_column.clone(), ColumnWidth::Content),
             ColumnSpec::new(ALIGNMENT, words.alignment.clone(), ColumnWidth::fill(1.0)),
-            ColumnSpec::new(LEADER, words.leader.clone(), ColumnWidth::fill(1.0)),
         ];
+        if self.parts == TabStopsParts::All {
+            columns.push(ColumnSpec::new(LEADER, words.leader.clone(), ColumnWidth::fill(1.0)));
+        }
         let texts: Vec<String> = self.stops.iter().map(|stop| self.text(units, stop.position)).collect();
         let selection = self.selected.map_or_else(Selection::default, Selection::single);
         let stops = self.stops.clone();
         let unit = self.unit;
-        let aligns: Vec<Entry<TabAlign>> = TabAlign::ALL.into_iter().map(|align| Entry::new(align, align_text(words, align))).collect();
+        let kinds = match self.parts {
+            TabStopsParts::All => TabAlign::ALL.as_slice(),
+            TabStopsParts::Basic => ParagraphModel::TextBox.kinds(),
+        };
+        let aligns: Vec<Vec<Entry<TabAlign>>> = stops
+            .iter()
+            .map(|stop| {
+                let mut entries: Vec<Entry<TabAlign>> = kinds.iter().copied().map(|align| Entry::new(align, align_text(words, align))).collect();
+                if !kinds.contains(&stop.align) {
+                    entries.push(Entry::new(stop.align, align_text(words, stop.align)));
+                }
+                entries
+            })
+            .collect();
         // The closed box shows the fill alone, as Word's does; the list reads "1 ……".
         let leaders: Vec<Entry<TabLeader>> = TabLeader::ALL
             .into_iter()
             .map(|leader| Entry::new(leader, leader_text(words, leader)).closed_label(leader_face(words, leader)))
             .collect();
-        let range = -f64::from(MAX_POSITION)..=f64::from(MAX_POSITION);
+        let range = self.position_range();
+        let range = f64::from(*range.start())..=f64::from(*range.end());
         let edits: RefCell<Vec<(usize, CellEdit)>> = RefCell::new(Vec::new());
         let position_ids: RefCell<Vec<(usize, egui::Id)>> = RefCell::new(Vec::new());
         let out = Table::<usize>::new(words.title.clone(), columns.clone())
@@ -511,9 +650,9 @@ impl TabStopsDialog {
                 let (edits, position_ids) = (&edits, &position_ids);
                 let points = Mixed::Same(Some(f64::from(stop.position)));
                 let position = length_field(unit, words.position.clone(), points, range.clone());
-                let align = Select::new(words.alignment.clone(), Bind::given(stop.align), &aligns);
+                let align = Select::new(words.alignment.clone(), Bind::given(stop.align), &aligns[at]);
                 let leader = Select::new(words.leader.clone(), Bind::given(stop.leader), &leaders);
-                ListRow::new(texts[at].clone())
+                let row = ListRow::new(texts[at].clone())
                     .cells(icx.cells())
                     .cell_field(POSITION, position, move |out| {
                         position_ids.borrow_mut().push((at, out.response.id));
@@ -521,10 +660,14 @@ impl TabStopsDialog {
                     })
                     .cell_field(ALIGNMENT, align, move |out| {
                         edits.borrow_mut().extend(out.value().copied().map(|align| (at, CellEdit::Align(align))))
-                    })
-                    .cell_field(LEADER, leader, move |out| {
+                    });
+                if columns.iter().any(|column| column.key == LEADER) {
+                    row.cell_field(LEADER, leader, move |out| {
                         edits.borrow_mut().extend(out.value().copied().map(|leader| (at, CellEdit::Leader(leader))));
                     })
+                } else {
+                    row
+                }
             });
         if self.to_edit
             && let Some((_, id)) = position_ids.borrow().iter().find(|(at, _)| Some(*at) == self.selected)
@@ -542,7 +685,7 @@ impl TabStopsDialog {
             }
         }
         for event in out.events {
-            if let CollectionEvent::Selection(change) = event {
+            if let CollectionEvent::Selection { change, .. } = event {
                 match change {
                     SelectionChange::Set(keys) => self.select(keys.last().copied()),
                     SelectionChange::Clear => self.select(None),
