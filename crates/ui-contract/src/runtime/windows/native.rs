@@ -109,6 +109,12 @@ pub fn act(ctx: &Context, viewport: ViewportId, action: WindowAction) -> bool {
         WindowAction::SetOpacity(_) => false,
     };
     if !allowed {
+        // A pane has a context of its own, with no window record: its window commands are merged into the window's
+        // output whenever its pass ends (`craft_window::panes`), so a title bar drawn by a pane still drags the window.
+        if matches!(action, WindowAction::StartMove) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            return true;
+        }
         return false;
     }
     match action {
