@@ -731,9 +731,9 @@ impl DialogHost {
                 Some(result) => {
                     let Some(at) = self.position_by_id(id) else { continue };
                     self.remove_tree(id);
-                    let dialog = self.open.remove(at);
+                    let mut dialog = self.open.remove(at);
                     crate::runtime::overlay::end_stack_dialog(ctx, id);
-                    self.store_result(&dialog, result);
+                    self.store_result(&mut dialog, result);
                     self.cancel_orphans(Some(ctx));
                 }
                 None if close => {
