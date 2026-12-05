@@ -137,6 +137,7 @@ fn show_slot<S>(ui: &mut Ui, place: &SlotPlace, add: &mut SlotFn<'_, S>, app: &m
     // under the bar's controls, so they keep their presses. Elsewhere the bar stays out of the window's caption regions.
     if key == keys::STATUS && matches!(WindowHost::of(ui.ctx()).frame(), super::Frame::Inset(_)) {
         region.props = region.props.header(HeaderRegion::new().band(DragBand::Move).inline(true));
+    }
     if let Some(popups) = popups {
         region = region.popups(popups);
     }
