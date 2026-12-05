@@ -331,21 +331,21 @@ linesweeper = { path = "vendor/linesweeper" }
 vello_common = { path = "vendor/vello_common" }
 vello_cpu = { path = "vendor/vello_cpu" }
 kurbo = { path = "vendor/kurbo" }
-ecolor = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-emath = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-epaint = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-epaint_default_fonts = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui-winit = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui-wgpu = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui_glow = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui_extras = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui_kittest = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui_system_font_provider = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-eframe = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui_demo_lib = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-egui_inspection = { git = "https://github.com/mocenigo/egui-mine.git", rev = "1aa10d231462fb8f8e9b214eedc77877f8866bcf" }
-winit = { git = "https://github.com/mocenigo/winit-mine.git", rev = "0551407fd1b56d0f06541139f3c6bdeec6acfcc2" }
+ecolor = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+emath = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+epaint = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+epaint_default_fonts = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui-winit = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui-wgpu = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui_glow = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui_extras = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui_kittest = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui_system_font_provider = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+eframe = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui_demo_lib = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+egui_inspection = { git = "https://github.com/mocenigo/egui-mine.git", rev = "51b818eba7f0f3929891af68fb524b4e12584b8c" }
+winit = { git = "https://github.com/mocenigo/winit-mine.git", rev = "5b2f4fe6ed6b2595c5bd7acfc9e4e97b54debeb5" }
 
 # symphonia's FLAC decoder restores LPC samples as `residual + (prediction as i32)`. In a valid
 # 32-bit stream the prediction can leave the i32 range while the sum does not, so a debug build
