@@ -161,7 +161,13 @@ impl<'a> Bar<'a> {
             BarKind::Options => Gap::Item,
             BarKind::Status => Gap::Section,
         };
-        let pad = if kind == BarKind::Options { Pad::Regular } else { Pad::Control };
+        let pad = match kind {
+            BarKind::Options => Pad::Regular,
+            // A status bar is one line of small controls inside its theme height: a control pad would make it taller
+            // than `size.bar.status`, and the bottom of the bar would be cut at the window edge.
+            BarKind::Status => Pad::Tight,
+            _ => Pad::Control,
+        };
         let size = if kind == BarKind::Status { ControlSize::Sm } else { ControlSize::Md };
         let mut props = ContainerProps::new()
             .surface(SurfaceKind::Chrome)
