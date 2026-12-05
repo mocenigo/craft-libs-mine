@@ -28,7 +28,12 @@ pub(super) fn record_placement(ctx: &Context, viewport: ViewportId, key: &str, f
     }
     let Some(inner) = facts.inner else { return };
     let geometry = Geometry { inner, outer: facts.outer, scale: facts.native_scale, maximized: facts.maximized, fullscreen: facts.fullscreen };
-    let unchanged = PerViewport::<Record>::with(ctx, viewport, |record| record.placed.replace(geometry) == Some(geometry));
+    let unchanged = PerViewport::<Record>::with(ctx, viewport, |record| {
+        let same_place = record.placed.replace(geometry) == Some(geometry);
+        let same_key = record.placed_key.as_deref() == Some(key);
+        record.placed_key = Some(key.to_owned());
+        same_place && same_key
+    });
     if unchanged {
         return;
     }

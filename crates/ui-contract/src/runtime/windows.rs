@@ -140,6 +140,8 @@ pub(crate) struct Record {
     handoff: Option<HandOff>,
     /// The geometry last written to the placement store, so an unchanged window writes nothing.
     placed: Option<Geometry>,
+    /// The key `placed` was written under, so a window whose key changes saves its place under the new one.
+    placed_key: Option<String>,
     last_pos: Option<Pos2>,
     last_inner_size: Option<Vec2>,
     /// The window procedure's hit test, once the platform layer installed it.
