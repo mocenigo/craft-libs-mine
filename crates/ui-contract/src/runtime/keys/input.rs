@@ -637,7 +637,7 @@ pub(crate) fn input_hook(ctx: &Context, input: &RawInput, events: &mut Vec<Arriv
     // A modal layer in another viewport blocks this one (app-modal, 15.5): nothing below reaches the key stage.
     if overlay::modal_elsewhere(ctx, viewport) {
         let pointer = ctx.input(|state| state.pointer.latest_pos());
-        sampler::note_window_pick(ctx, viewport, events);
+        sampler::note_window_pick(ctx, viewport, events, hole.as_ref());
         let (removed, press) = raw_input::drop_under_modal(events, hole.as_ref(), pointer);
         if press {
             overlay::note_dropped_press(ctx, viewport);
