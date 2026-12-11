@@ -82,6 +82,9 @@ pub struct DockConfig {
     /// they are on the desktop (not on Wayland) and its panels allow it (`PanelSpec::allow_native`). Elsewhere, and
     /// with this off, it shows in the app window.
     pub native_windows: bool,
+    /// On macOS a native floating window of tool panels is a utility panel: the OS's small title bar names, moves and
+    /// closes it, in place of the dock's own title row. Dragging that bar only moves the window; tabs dock it.
+    pub utility_panels: bool,
     /// Docked groups' menus get Minimize and Move Group Up and Down.
     pub group_order_items: bool,
 }
@@ -101,6 +104,7 @@ impl Default for DockConfig {
             tab_close_buttons: false,
             wheel_selects_tabs: false,
             native_windows: true,
+            utility_panels: false,
             group_order_items: false,
         }
     }
@@ -195,6 +199,13 @@ impl DockConfig {
     #[must_use]
     pub fn native_windows(mut self, on: bool) -> Self {
         self.native_windows = on;
+        self
+    }
+
+    /// Native floating windows as macOS utility panels on or off.
+    #[must_use]
+    pub fn utility_panels(mut self, on: bool) -> Self {
+        self.utility_panels = on;
         self
     }
 

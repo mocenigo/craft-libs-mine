@@ -41,6 +41,8 @@ pub(crate) struct Spec<'a> {
     pub active: bool,
     /// Whether pointer input passes through the window.
     pub passes_pointer: bool,
+    /// A utility panel (`WindowSpec::utility_panel`): on macOS the small OS title bar, with no minimise or zoom.
+    pub utility_panel: bool,
     /// The app id the OS window carries (dock icon, Wayland compositor rules); empty carries none.
     pub app_id: &'a str,
 }
@@ -68,6 +70,9 @@ pub(crate) fn show_immediate<T>(ctx: &Context, id: ViewportId, spec: &Spec<'_>, 
     };
     if !spec.os_buttons {
         builder = builder.with_titlebar_buttons_shown(false);
+    }
+    if spec.utility_panel {
+        builder = builder.with_panel(true).with_minimize_button(false).with_maximize_button(false);
     }
     if let Some(size) = spec.size {
         builder = builder.with_inner_size(size);

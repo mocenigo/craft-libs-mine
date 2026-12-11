@@ -97,6 +97,7 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
         hidden: PerViewport::<Record>::with(ctx, viewport, |record| record.awaiting_first_paint),
         active: spec.takes_focus,
         passes_pointer: spec.passes_pointer,
+        utility_panel: spec.utility_panel,
         app_id: &app,
     };
     viewports::show_immediate(ctx, viewport, &opens, |ui| {

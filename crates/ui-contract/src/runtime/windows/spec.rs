@@ -89,6 +89,9 @@ pub struct WindowSpec {
     pub takes_focus: bool,
     /// Whether pointer input passes through the window to the window below it.
     pub passes_pointer: bool,
+    /// On macOS a utility panel: the OS draws a small title bar with the window's name and Close, and the window
+    /// never becomes the main window. Elsewhere an ordinary OS-framed window. The window then has no title row of ours.
+    pub utility_panel: bool,
 }
 
 impl WindowSpec {
@@ -121,6 +124,7 @@ impl WindowSpec {
             shown_after_first_paint: false,
             takes_focus: true,
             passes_pointer: false,
+            utility_panel: false,
         }
     }
 
@@ -184,6 +188,13 @@ impl WindowSpec {
         self
     }
 
+    /// A utility panel ([`WindowSpec::utility_panel`]).
+    #[must_use]
+    pub fn utility_panel(mut self, utility_panel: bool) -> Self {
+        self.utility_panel = utility_panel;
+        self
+    }
+
     /// Sets whether the window opens hidden and appears after its first paint, so a window that shows a capture or
     /// other content that must be ready does not flash an empty frame.
     #[must_use]
@@ -204,6 +215,9 @@ fn installed_frame(ctx: &Context, kind: WindowKind) -> Option<Frame> {
 
 /// The chrome and caption buttons `spec` opens with: its own, else the frame for its kind, else the OS's frame.
 pub(super) fn frame_of_spec(ctx: &Context, spec: &WindowSpec) -> (WindowChrome, Option<Captions>) {
+    if spec.utility_panel {
+        return (WindowChrome::Native, None);
+    }
     let decided = installed_frame(ctx, spec.kind);
     let chrome = spec.chrome.or_else(|| decided.as_ref().map(chrome_of)).unwrap_or(WindowChrome::Native);
     let captions = spec.captions.clone().or_else(|| match decided {

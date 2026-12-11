@@ -1,9 +1,10 @@
-//! `FloatingGroup`: a window unit drag sees the drop targets under its own group.
+//! `FloatingGroup`: a window unit drag sees the drop targets under its own group; a utility panel has no title row.
 
 use craft_ui::contract::SizeLimits;
 use craft_ui::contract::{Common, Component, Cx, DropMark, DropOperation, DropTarget, MeasureCx, Pointer as _, Props as _, Role, Show as _, Sizing};
 use craft_ui::docking::{FloatingGroup, FloatingGroupOutput, GroupDrag};
 use craft_ui::runtime::drag;
+use craft_ui::runtime::windows::WindowSpec;
 use craft_ui::style::{ComponentStyle, StyleCx};
 use craft_ui::testing::layout::allocate;
 use craft_ui::testing::{Frames, pointer, trial};
@@ -24,6 +25,7 @@ struct Caller {
     shown: Cell<Rect>,
     body: Cell<Vec2>,
     anchor: Cell<Option<&'static str>>,
+    window: RefCell<Option<WindowSpec>>,
     history: RefCell<Vec<FloatingGroupOutput>>,
 }
 
@@ -35,6 +37,7 @@ impl Caller {
             shown: Cell::new(Rect::NOTHING),
             body: Cell::new(LEAST),
             anchor: Cell::new(None),
+            window: RefCell::new(None),
             history: RefCell::new(Vec::new()),
         }
     }
@@ -44,6 +47,9 @@ impl Caller {
             let mut group = FloatingGroup::new("Layers", self.rect.get()).sized(self.sizing).bounds(BOUNDS).limits(SizeLimits::at_least(LEAST));
             if let Some(anchor) = self.anchor.get() {
                 group = group.window_of(anchor);
+            }
+            if let Some(window) = self.window.borrow().clone() {
+                group = group.native(window);
             }
             let out = group.show_group(ui, |ui, _| {
                 allocate(ui, self.body.get());
@@ -132,4 +138,28 @@ fn a_window_unit_drag_sees_the_target_under_its_own_group() {
     frames.idle(2, &mut show);
     assert!(drag::active::<GroupDrag<&'static str>>(&frames.ctx).is_some(), "the move started a window drag");
     assert!(drag::mark(&frames.ctx).is_some(), "the target under the moving group takes the drop");
+}
+
+#[trial]
+fn a_utility_panel_leaves_its_title_and_its_moves_to_the_os() {
+    let shown = |utility_panel: bool| {
+        let (caller, mut frames) = (Caller::new(), Frames::new());
+        caller.anchor.set(Some("Layers"));
+        caller.window.replace(Some(WindowSpec::tool().utility_panel(utility_panel)));
+        let mut show = caller.show();
+        frames.idle(4, &mut show);
+        let start = caller.shown.get();
+        let from = title_of(start);
+        for events in
+            [vec![pointer::moved(from)], vec![pointer::press(from)], vec![pointer::moved(from + MOVE / 2.0)], vec![pointer::moved(from + MOVE)]]
+        {
+            frames.frame(events, &mut show);
+        }
+        let dragged = drag::active::<GroupDrag<&'static str>>(&frames.ctx).is_some();
+        frames.frame(vec![pointer::release(from + MOVE)], &mut show);
+        (caller.shown.get() != start, dragged)
+    };
+    let ((moved, drags), (panel_moved, panel_drags)) = (shown(false), shown(true));
+    assert!(moved && drags, "the dock's own title row moves the window and drags it to dock");
+    assert!(!panel_moved && !panel_drags, "a drag at the top of a utility panel is the OS's: the dock neither moves nor docks it");
 }

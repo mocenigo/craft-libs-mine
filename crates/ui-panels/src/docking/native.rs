@@ -9,11 +9,11 @@
 
 use super::{DockConfig, FloatingGroupOutput, PanelSpec};
 use crate::runtime::drag;
-use crate::runtime::windows::{WindowAction, WindowHost, WindowSpec};
+use crate::runtime::windows::{WindowAction, WindowHost, WindowSpec, os_of};
 use craft_behavior::GesturePhase;
 use craft_behavior::dock::{Action, Floating};
 use craft_behavior::placement::{Defaults, monitor_of, place};
-use craft_host::target::WindowKind;
+use craft_host::target::{Os, WindowKind};
 use egui::{Context, Pos2, Rect, Vec2, ViewportId};
 
 /// How far the OS-reported size of a window may differ from the one the dock model keeps before the difference is a
@@ -97,7 +97,9 @@ pub fn opening<P>(ctx: &Context, config: &DockConfig, window: &Floating<P>, spec
         let at = native.position()?;
         Some(Rect::from_min_size(Pos2::from(at), Vec2::from(native.normal.size)))
     });
-    Opening { rect: recorded.unwrap_or_else(|| restore(ctx, window)), spec: Some(spec_for(specs)) }
+    let spec = spec_for(specs);
+    let panel = config.utility_panels && spec.kind == WindowKind::Tool && os_of(ctx) == Os::Mac;
+    Opening { rect: recorded.unwrap_or_else(|| restore(ctx, window)), spec: Some(spec.utility_panel(panel)) }
 }
 
 /// The action that records where the OS put the native window `window`, shown in `viewport`: its placement, as an

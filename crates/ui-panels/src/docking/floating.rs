@@ -379,6 +379,11 @@ impl<'a> FloatingGroup<'a> {
         let sizes = DockSizes::style(&StyleCx::of_env(ui.ctx(), &env));
         let sizes = self.scale.map_or(sizes, |scale| sizes.at_scale(scale));
         (self.header, self.chrome, self.rtl) = (sizes.title_row, sizes.window_chrome(self.native.is_none()), env.direction.is_rtl());
+        // The OS's title bar of a utility panel names, moves and closes the window: no title row of ours.
+        if self.utility_panel() {
+            (self.header, self.chrome) = (0.0, 0.0);
+            self.props.header = None;
+        }
         let mount = self.mount();
         self.props = self.props.mount(mount);
         let minimized = self.minimized;
@@ -421,7 +426,7 @@ impl<'a> FloatingGroup<'a> {
             overlay = overlay.bounds(bounds);
         }
         // A dock window's move by its title row docks it, so the app runs that move in an OS window too.
-        if self.start_drag.is_some() {
+        if self.start_drag.is_some() && !self.utility_panel() {
             overlay = overlay.moved_by_app();
         }
         match &self.native {
@@ -436,8 +441,16 @@ impl<'a> FloatingGroup<'a> {
         self.column?.shown(self.rect, self.chrome, self.rtl)
     }
 
+    /// Whether the group shows in a utility panel (`WindowSpec::utility_panel`), whose title bar is the OS's.
+    fn utility_panel(&self) -> bool {
+        self.native.as_ref().is_some_and(|spec| spec.utility_panel)
+    }
+
     /// The double arrow's square at the end of the title row the window keeps to.
     fn chevron_edge(&self) -> Option<HeaderEdge> {
+        if self.utility_panel() {
+            return None;
+        }
         let column = self.column.filter(|column| column.arrow.shown())?;
         Some(if column.edge == DockEdge::End { HeaderEdge::End } else { HeaderEdge::Start })
     }
@@ -493,7 +506,9 @@ impl Component for FloatingGroup<'_> {
     }
 
     fn finish(mut self, mut cx: Cx<'_, Self>) -> FloatingGroupOutput {
+        // The OS moves a utility panel; that move does not dock it.
         if self.moving
+            && !self.utility_panel()
             && let Some(start) = self.start_drag.take()
         {
             start(&mut cx);
