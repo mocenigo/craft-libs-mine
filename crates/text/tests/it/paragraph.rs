@@ -306,9 +306,13 @@ fn enters_in_default_tab_stops(typed: Option<&str>, rerun: bool) -> (bool, bool)
     (first, dialog.borrow_mut().take_ok().is_some())
 }
 
+/// Clicked into without an edit, the field still holds the first Enter (Set is the default button meanwhile); the next
+/// Enter is OK. Also when egui runs the first Enter's frame twice.
+#[trial]
 fn enter_in_a_field_only_clicked_into_or_in_a_rerun_frame_leaves_the_dialog_open() {
     assert_eq!(enters_in_default_tab_stops(None, false), (false, true), "clicked into, not edited");
     assert_eq!(enters_in_default_tab_stops(Some("50"), true), (false, true), "edited, the Enter's frame run twice");
+}
 
 /// A value typed into a number field and not yet committed belongs to the edit target it was typed for: when the
 /// target changes, the controls drop it, though the new target has the same values, and Enter commits nothing.
