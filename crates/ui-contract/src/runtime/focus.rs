@@ -171,6 +171,7 @@ pub(crate) struct RowGroups {
 
 #[derive(Default)]
 pub(crate) struct State {
+    quit_commit: Option<Id>,
     pub(crate) stops: Vec<StopRec>,
     /// The Tab settings of this pass (`BeginIn::tab_all_controls`, `BeginIn::dialog_tab`), kept for the moves the end
     /// hook makes: a Tab that lands on a stop this pass does not show goes on through this pass's Tab entries.
@@ -1165,6 +1166,20 @@ pub(crate) fn menu_bar(ctx: &Context, viewport: ViewportId) -> Option<Id> {
     with_viewport(ctx, viewport, |state| state.record.menu_bar)
 }
 
+pub(crate) fn draft_held_in(ctx: &Context, viewport: ViewportId) -> bool {
+    with_viewport(ctx, viewport, |state| state.stop_of_focus().is_some_and(|rec| rec.stop.text))
+}
+
+pub(crate) fn commit_focused_in(ctx: &Context, viewport: ViewportId) {
+    with_viewport(ctx, viewport, |state| {
+        state.quit_commit = state.stop_of_focus().map(|rec| rec.stop.id);
+    });
+}
+
+pub(crate) fn commit_pending_in(ctx: &Context, viewport: ViewportId) -> bool {
+    with_viewport(ctx, viewport, |state| state.quit_commit.is_some())
+}
+
 /// Whether a text field has the keys in `viewport`, as its last end hook recorded: the focused stop types text, or
 /// egui focus is on a text edit the app drew itself.
 pub(crate) fn typing(ctx: &Context, viewport: ViewportId) -> bool {
@@ -1210,6 +1225,9 @@ pub(crate) fn begin(ctx: &Context, tab_all_controls: bool, dialog_tab: TabReach)
         state.awaited = None;
         let host_focus = state.record.host_focus;
         let (acts, announcements) = nav::begin(state, input);
+        if let Some(id) = state.quit_commit.take() {
+            state.press.commit_now = Some(id);
+        }
         (acts, announcements, host_focus)
     });
     // egui's direction (its arrows, a Tab the key stage left to egui) moves focus from the widget it holds when that is

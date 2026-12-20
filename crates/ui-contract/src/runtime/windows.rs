@@ -64,6 +64,7 @@ const MODAL_FOCUS_WAIT: f64 = 0.2;
 /// Install-time inputs and the cross-window records of one context.
 #[derive(Default)]
 pub(crate) struct Shared {
+    peer_quit_pending: bool,
     /// The opacity requests since the last [`take_sent`], for trials: the platform applies them out of reach.
     #[cfg(feature = "testing")]
     sent: Vec<(ViewportId, WindowAction)>,
@@ -580,6 +581,9 @@ pub(crate) fn app_away(ctx: &Context) -> bool {
 /// window. True when it refused.
 fn refuse_close_under_modal(ctx: &Context) -> bool {
     let Some(modal) = blocking_modal(ctx) else { return false };
+    if pass::current_viewport(ctx) == ViewportId::ROOT {
+        let _ = craft_quit::take_quit_asked(ctx);
+    }
     viewports::cancel_close(ctx);
     act(ctx, modal, WindowAction::Focus);
     true
@@ -628,6 +632,42 @@ pub(crate) fn end(ctx: &Context) {
 #[doc(hidden)]
 pub fn root_close_requested(ctx: &Context) -> bool {
     root_close_asked(ctx) && blocking_modal(ctx).is_none()
+}
+
+/// From root logic in the peer model, before taking the unsaved-document snapshot. Refuse Quit under a modal
+/// and give each document with a focused draft a pass to commit it before reporting the request once.
+pub fn take_peer_quit(ctx: &Context) -> bool {
+    use crate::runtime::focus;
+    if pass::current_viewport(ctx) != ViewportId::ROOT {
+        return false;
+    }
+    let pending = shared(ctx, |shared| std::mem::take(&mut shared.peer_quit_pending));
+    if !craft_quit::take_quit_asked(ctx) && !pending {
+        return false;
+    }
+    if let Some(modal) = blocking_modal(ctx) {
+        act(ctx, modal, WindowAction::Focus);
+        return false;
+    }
+    let mut waiting = false;
+    for (id, facts) in viewports::reported(ctx) {
+        if pending {
+            waiting |= focus::commit_pending_in(ctx, id);
+        } else if focus::draft_held_in(ctx, id) {
+            focus::commit_focused_in(ctx, id);
+            if facts.minimized || !facts.visible {
+                viewports::raise(ctx, id);
+            } else {
+                repaint::request_of(ctx, id);
+            }
+            waiting = true;
+        }
+    }
+    if waiting {
+        shared(ctx, |shared| shared.peer_quit_pending = true);
+        repaint::request_of(ctx, ViewportId::ROOT);
+    }
+    !waiting
 }
 
 /// Whether the OS asked the root window to close and nothing has cancelled it yet, whatever an app-modal layer in
