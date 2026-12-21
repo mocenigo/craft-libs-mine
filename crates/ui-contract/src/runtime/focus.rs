@@ -172,6 +172,7 @@ pub(crate) struct RowGroups {
 #[derive(Default)]
 pub(crate) struct State {
     quit_commit: Option<Id>,
+    focused_draft: Option<Id>,
     pub(crate) stops: Vec<StopRec>,
     /// The Tab settings of this pass (`BeginIn::tab_all_controls`, `BeginIn::dialog_tab`), kept for the moves the end
     /// hook makes: a Tab that lands on a stop this pass does not show goes on through this pass's Tab entries.
@@ -1166,14 +1167,16 @@ pub(crate) fn menu_bar(ctx: &Context, viewport: ViewportId) -> Option<Id> {
     with_viewport(ctx, viewport, |state| state.record.menu_bar)
 }
 
+pub(crate) fn note_draft(ctx: &Context, id: Id) {
+    with(ctx, |state| state.focused_draft = Some(id));
+}
+
 pub(crate) fn draft_held_in(ctx: &Context, viewport: ViewportId) -> bool {
-    with_viewport(ctx, viewport, |state| state.stop_of_focus().is_some_and(|rec| rec.stop.text))
+    with_viewport(ctx, viewport, |state| state.focused_draft.is_some())
 }
 
 pub(crate) fn commit_focused_in(ctx: &Context, viewport: ViewportId) {
-    with_viewport(ctx, viewport, |state| {
-        state.quit_commit = state.stop_of_focus().map(|rec| rec.stop.id);
-    });
+    with_viewport(ctx, viewport, |state| state.quit_commit = state.focused_draft);
 }
 
 pub(crate) fn commit_pending_in(ctx: &Context, viewport: ViewportId) -> bool {
@@ -1225,6 +1228,7 @@ pub(crate) fn begin(ctx: &Context, tab_all_controls: bool, dialog_tab: TabReach)
         state.awaited = None;
         let host_focus = state.record.host_focus;
         let (acts, announcements) = nav::begin(state, input);
+        state.focused_draft = None;
         if let Some(id) = state.quit_commit.take() {
             state.press.commit_now = Some(id);
         }
