@@ -50,6 +50,8 @@ pub type Wake = Arc<dyn Fn() + Send + Sync>;
 pub struct Chosen {
     /// A key-down chose the item.
     pub key_down: bool,
+    /// The key-down repeats a held key.
+    pub repeat: bool,
     /// The modifiers held when it was chosen.
     pub held: Held,
 }
