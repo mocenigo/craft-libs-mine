@@ -36,6 +36,7 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 craft-ui-panels = { path = ".", features = ["suite"] }
+craft-ui-test-kit = { workspace = true, features = ["suite"] }
 craft-behavior = { workspace = true }
 craft-keymap = { workspace = true, features = ["egui"] }
 craft-theme = { workspace = true }

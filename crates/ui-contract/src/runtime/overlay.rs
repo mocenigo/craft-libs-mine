@@ -1049,6 +1049,12 @@ pub fn end_stack_dialog(ctx: &Context, dialog: Id) {
     }
 }
 
+/// A modal above a windowed dialog in the document already blocks the document.
+#[doc(hidden)]
+pub fn blocking_dialog_above(ctx: &Context, place: usize) -> bool {
+    with_pass(ctx, |pass| pass.current.iter().any(|entry| entry.place.is_some_and(|p| p > place) && entry.blocks_window() && !entry.exiting))
+}
+
 /// Records the layer shown in this pass, parent first: a layer is recorded once its body ran, after the layers opened
 /// from inside it, so it goes in front of them, and every layer then stacks above the layer it was opened from. A
 /// layer shown again in a discarded pass replaces its entry. A replay of the run that showed the layer records the
