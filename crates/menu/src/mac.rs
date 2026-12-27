@@ -324,12 +324,16 @@ impl Backend for Native {
             let target = lock(&targets).get(id).cloned();
             // Ids that aren't ours are AppKit's own items (Services, Zoom, …), already handled.
             if let Some(t) = target {
-                // No key dispatcher sees these commands. Reject repeats before either click handler runs.
-                if chosen.key_down && dispatch.windowless_shortcuts() && Builtin::of(&t.command).is_none() && chosen.repeat {
-                    return;
-                }
                 let h = chosen.held;
                 let mods = Mods { cmd: h.command, ctrl: h.control, alt: h.option, shift: h.shift };
+                // Layout shortcuts and Return on a menu row already ran as clicks.
+                if chosen.key_down
+                    && chosen.repeat
+                    && Builtin::of(&t.command).is_none()
+                    && dispatch.converts_to_click(&t.command, t.chord.as_ref(), t.layout_shortcut, mods)
+                {
+                    return;
+                }
                 let event = dispatch.chosen(&t.command, t.chord.as_ref(), t.layout_shortcut, chosen.key_down, mods, t.alternate.as_ref());
                 // The receiver goes away only with the app.
                 let _ = tx.send(event);
