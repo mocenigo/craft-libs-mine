@@ -59,7 +59,7 @@ use shell::{refresh, window_info};
 pub(crate) use shell::{set_chrome, set_os};
 use spec::{AppState, chrome_of};
 pub use spec::{WindowLevel, WindowSpec};
-pub(crate) use viewport::{PopupOpen, ViewportOpen, close_popup, place_popup, show_popup, show_viewport, take_close_request, unplaced};
+pub(crate) use viewport::{PopupOpen, ViewportOpen, close_popup, place_popup, popup_focus, show_popup, show_viewport, take_close_request, unplaced};
 #[cfg(feature = "suite")]
 pub(crate) use viewport::{dialog_position, recreated_window_state, restored_size, tool_window_recreated, x11_window_type};
 
@@ -292,6 +292,8 @@ pub(crate) struct Record {
     /// For a popup window: whether its last pass took the focus (`WindowSpec::takes_focus`); a popup that fades in from no
     /// opacity takes it then.
     popup_takes_focus: bool,
+    /// The popup already asked its opener to take focus back while it was fading out.
+    popup_returned: bool,
     /// The window shows a layer of its opener above the palettes ([`lift_layer`]).
     lifted: bool,
     /// A lifted layer's window had the focus in the last frame, and its opener was asked to take it back.
