@@ -3039,11 +3039,11 @@ fn the_missing_font_warning_icon_is_a_filled_triangle() {
             egui::ImageData::Color(color) => color,
         })
         .expect("the warning icon texture was uploaded");
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     let alpha = |fx: f32, fy: f32| {
         let x = ((w as f32 * fx) as usize).min(w - 1);
         let y = ((h as f32 * fy) as usize).min(h - 1);
-        image.pixels[y * w + x].a()
+        image.pixels()[y * w + x].a()
     };
     let (left, right, center) = (alpha(0.34, 0.69), alpha(0.66, 0.69), alpha(0.50, 0.48));
     paint.textures_delta.clear();
