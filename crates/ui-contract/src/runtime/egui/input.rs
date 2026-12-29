@@ -1494,6 +1494,7 @@ pub(crate) fn drop_under_modal(events: &mut Vec<Arrived>, keep: Option<&crate::r
         let admitted = !blocked || keep.is_some_and(|hole| hole.admits(event, at));
         if let Event::PointerButton { button, pressed: true, .. } = event {
             dropped.press = true;
+            dropped.refused |= !admitted;
             dropped.buttons.extend((!admitted).then_some(*button));
         }
         dropped.wheel |= !admitted && matches!(event, Event::MouseWheel { .. });
@@ -1510,6 +1511,8 @@ pub(crate) struct DroppedUnderModal {
     pub(crate) any: bool,
     /// Whether the events had a pointer press, dropped or kept.
     pub(crate) press: bool,
+    /// Whether a press went rather than to a canvas the modal keeps open.
+    pub(crate) refused: bool,
     /// The buttons of the presses that went.
     pub(crate) buttons: Vec<egui::PointerButton>,
     /// Whether a wheel event went.

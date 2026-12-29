@@ -479,3 +479,15 @@ pub fn on_dock_reopen(on_reopen: impl Fn() + 'static) {
     #[cfg(not(all(feature = "appkit", target_os = "macos")))]
     let _ = on_reopen;
 }
+
+/// Sounds the system alert, as a click on a window an app-modal window blocks does: `NSBeep` on macOS, the default
+/// message beep on Windows. Does nothing elsewhere.
+pub fn beep() {
+    #[cfg(all(feature = "appkit", target_os = "macos"))]
+    objc2_app_kit::NSBeep();
+    #[cfg(windows)]
+    {
+        // A failed beep leaves nothing to undo.
+        let _ = winsafe::MessageBeep(winsafe::co::MBP::OK);
+    }
+}
