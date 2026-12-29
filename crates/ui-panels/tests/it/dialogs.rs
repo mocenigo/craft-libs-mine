@@ -452,6 +452,16 @@ impl StackDialog for Windowed {
     }
 }
 
+#[cfg(target_os = "macos")]
+#[trial]
+fn a_windowed_dialog_requests_a_utility_panel() {
+    let windows = craft_ui_test_kit::windows::Windows::new();
+    let mut host = DialogHost::new();
+    host.open(Windowed { key: "panel", shows: 0, finish: None });
+    let out = windows.frame(Vec::new(), Vec::new(), |ui| host.run_windowed(ui.ctx()));
+    assert!(out.builders.iter().any(|(window, builder)| *window != ViewportId::ROOT && builder.panel == Some(true)));
+}
+
 /// A windowed dialog is left alone by `run`, shown by `run_windowed`, and a result it finishes with
 /// in its own window is stored as an in-window dialog's is.
 #[trial]
