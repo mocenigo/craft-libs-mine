@@ -110,7 +110,7 @@ impl AppIconArt {
         self.window
             .get_or_init(|| {
                 let image = self.rasterise(AppIconDrawing::Master, WINDOW_ICON_SIDE)?;
-                let rgba = image.pixels.iter().flat_map(|pixel| pixel.to_srgba_unmultiplied()).collect();
+                let rgba = image.pixels().iter().flat_map(|pixel| pixel.to_srgba_unmultiplied()).collect();
                 Some(Arc::new(IconData { rgba, width: WINDOW_ICON_SIDE, height: WINDOW_ICON_SIDE }))
             })
             .clone()

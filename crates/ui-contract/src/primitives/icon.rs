@@ -532,7 +532,7 @@ impl SvgIcon {
             let key = (self.entry, self.set, px, stroke_px, self.mirrored, layer);
             let drawn = || {
                 let image = self.rasterised(px, stroke_px, layer);
-                (!image.pixels.iter().all(|pixel| pixel.a() == 0)).then_some(image)
+                (!image.pixels().iter().all(|pixel| pixel.a() == 0)).then_some(image)
             };
             let Some(tex) = TextureCache::packed_if(ctx, key, drawn) else {
                 return;

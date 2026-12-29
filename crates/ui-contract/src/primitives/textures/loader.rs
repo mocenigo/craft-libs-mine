@@ -410,7 +410,7 @@ impl<K: TextureKey> TextureLoader<K> {
         while let Some((key, revision, result, guard)) = batch.next() {
             match result {
                 Ok(LoadedPicture::Image(image)) => {
-                    if !self.store.allow_upload(ctx, image.pixels.len() * size_of::<Color32>()) {
+                    if !self.store.allow_upload(ctx, image.pixels().len() * size_of::<Color32>()) {
                         deferred.push((key, revision, Ok(LoadedPicture::Image(image)), guard));
                         deferred.extend(batch);
                         repaint::request(ctx);

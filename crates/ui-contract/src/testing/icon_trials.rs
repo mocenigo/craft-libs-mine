@@ -142,7 +142,7 @@ fn packs_of(held: &Arc<IconPacks>, icons: &[(&str, &str)]) -> Arc<IconPacks> {
 }
 
 fn alpha(image: &ColorImage, x: usize, y: usize) -> u8 {
-    image.pixels[y * image.size[0] + x].a()
+    image.pixels()[y * image.resolution()[0] + x].a()
 }
 
 #[trial]
@@ -285,7 +285,7 @@ fn the_audio_and_broadcast_icons_draw_in_every_set_and_read_apart() {
             })
             .collect();
         for (name, mask) in NAMES.iter().zip(&masks) {
-            assert!(mask.pixels.iter().any(|texel| texel.a() > 0), "{pack} draws {name}");
+            assert!(mask.pixels().iter().any(|texel| texel.a() > 0), "{pack} draws {name}");
         }
         for (i, (a, first)) in NAMES.iter().zip(&masks).enumerate() {
             for (b, second) in NAMES.iter().zip(&masks).skip(i + 1) {
@@ -485,7 +485,7 @@ fn textured(shapes: &[Shape]) -> Vec<(TextureId, Rect, Color32)> {
 
 /// The texel at (`x`, `y`) of a 24-texel layer image.
 fn texel(image: &ColorImage, x: usize, y: usize) -> Color32 {
-    image.pixels[y * 24 + x]
+    image.pixels()[y * 24 + x]
 }
 
 /// On an accent fill or scrim (the surface's ink is `OnAccentFill` on a brand rail, `OnDark` on a scrim) the accent parts paint in the icon's own
@@ -639,7 +639,7 @@ fn an_app_icons_parts_paint_in_document_order_and_on_and_off_parts_only_in_their
         .map(|(run, class)| ordered.layer(24.0, 1.0, Layer::Run { run: run as u16, class }))
         .collect::<Vec<_>>();
     let page_size = |texture: TextureId| {
-        uploads.borrow().iter().find_map(|(id, pos, img)| (*id == texture && pos.is_none()).then_some(img.size)).unwrap_or([512, 512])
+        uploads.borrow().iter().find_map(|(id, pos, img)| (*id == texture && pos.is_none()).then_some(img.resolution())).unwrap_or([512, 512])
     };
     for ((texture, uv, _), expected) in enabled.iter().zip(&runs) {
         let [pw, ph] = page_size(*texture);
@@ -731,7 +731,7 @@ fn encoded_app_icons_paint_through_draw_and_invalid_siblings_stay_out_of_the_ind
         assert!(encoded.is_some(), "a valid encoded sibling must register");
         let Some(encoded) = encoded else { return };
         let silhouette = encoded.layer(24.0, 1.0, Layer::Silhouette);
-        assert!(silhouette.pixels.iter().any(|pixel| pixel.a() > 0));
+        assert!(silhouette.pixels().iter().any(|pixel| pixel.a() > 0));
     }
     assert_eq!(mask(UTF16_NAME), mask(LATIN1_NAME), "encodings preserve the same geometry");
 }
@@ -754,7 +754,7 @@ fn app_icons_are_parsed_at_their_first_lookup_and_a_later_set_draws_a_name_no_ea
     assert!(icon(DRAWN_NAME).is_some());
     assert_eq!(icons_split(LAZY_SET.name), 1, "a lookup parses only the icon it names");
     let drawn = mask(DRAWN_NAME);
-    assert!(drawn.is_some_and(|mask| mask.pixels.iter().any(|texel| texel.a() > 0)));
+    assert!(drawn.is_some_and(|mask| mask.pixels().iter().any(|texel| texel.a() > 0)));
     assert_eq!(icons_split(LAZY_SET.name), 1, "drawing the icon parses no other icon");
 
     assert_eq!(icon(BROKEN_NAME), None, "an invalid document is refused at its lookup");

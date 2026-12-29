@@ -138,7 +138,7 @@ pub fn stamped_stroke(size: [usize; 2], samples: &[[f64; 3]], diameter: f64, col
                 let reach = (px as f64 + 0.5 - x).hypot(py as f64 + 0.5 - y);
                 let cover = (radius + 0.5 - reach).clamp(0.0, 1.0) as f32;
                 let dab = color.gamma_multiply(cover);
-                let pixel = &mut image.pixels[py * w + px];
+                let pixel = &mut image.pixels_mut()[py * w + px];
                 if dab.a() > pixel.a() {
                     *pixel = dab;
                 }

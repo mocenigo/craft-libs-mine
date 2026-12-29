@@ -40,8 +40,8 @@ fn png(side: u32, color: tiny_skia::Color) -> &'static [u8] {
 }
 
 fn middle(image: &ColorImage) -> Color32 {
-    let [w, h] = image.size;
-    image.pixels[(h / 2) * w + w / 2]
+    let [w, h] = image.resolution();
+    image.pixels()[(h / 2) * w + w / 2]
 }
 
 /// A blue master, a green SVG 16 drawing, a red 2x PNG 32 drawing, a 24 drawing whose view box is not square and a
@@ -70,9 +70,9 @@ fn an_app_icon_picks_its_small_drawing_at_16_24_32_and_the_master_otherwise() {
     // Each drawing rasterises at the physical pixel size: SVG and PNG, the PNG scaled down from its 2x pixels.
     let drawn = |drawing, side| art.rasterise(drawing, side).unwrap_or_else(|| panic!("{drawing:?} draws at {side} px"));
     let small = drawn(AppIconDrawing::Small(SmallSize::Px16), 32);
-    assert_eq!((small.size, middle(&small)), ([32, 32], Color32::from_rgb(0, 255, 0)), "the 16 drawing at 2x");
+    assert_eq!((small.resolution(), middle(&small)), ([32, 32], Color32::from_rgb(0, 255, 0)), "the 16 drawing at 2x");
     let from_png = drawn(AppIconDrawing::Small(SmallSize::Px32), 32);
-    assert_eq!((from_png.size, middle(&from_png)), ([32, 32], Color32::from_rgb(255, 0, 0)), "the PNG drawing at 1x");
+    assert_eq!((from_png.resolution(), middle(&from_png)), ([32, 32], Color32::from_rgb(255, 0, 0)), "the PNG drawing at 1x");
     assert_eq!(middle(&drawn(AppIconDrawing::Master, 48)), Color32::from_rgb(0, 0, 255));
 
     let window = art.window_icon().unwrap_or_else(|| panic!("the window icon draws"));

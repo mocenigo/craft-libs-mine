@@ -25,14 +25,14 @@ pub fn texture_factor(size: PixelSize, side: u32) -> u32 {
 /// clean. The result is `size.div_ceil(factor)`, at least 1 x 1. A whole factor keeps every reduced texel on whole
 /// source pixels, so a later region update maps onto it exactly (`TextureStore::put_region`).
 pub fn fit_image(image: ColorImage, max_side: u32) -> ColorImage {
-    let factor = texture_factor(texels(image.size), max_side);
+    let factor = texture_factor(texels(image.resolution()), max_side);
     if factor == 1 { image } else { reduce_image(&image, factor) }
 }
 
 /// `image` box-averaged by the whole `factor`, in premultiplied values.
 pub fn reduce_image(image: &ColorImage, factor: u32) -> ColorImage {
     let f = factor.max(1) as usize;
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     let (rw, rh) = (w.div_ceil(f).max(1), h.div_ceil(f).max(1));
     let mut pixels = Vec::with_capacity(rw * rh);
     for ry in 0..rh {
@@ -41,7 +41,7 @@ pub fn reduce_image(image: &ColorImage, factor: u32) -> ColorImage {
             let (x1, y1) = ((x0 + f).min(w), (y0 + f).min(h));
             let mut sum = [0u64; 4];
             for y in y0..y1 {
-                for pixel in &image.pixels[y * w + x0..y * w + x1] {
+                for pixel in &image.pixels()[y * w + x0..y * w + x1] {
                     for (total, channel) in sum.iter_mut().zip(pixel.to_array()) {
                         *total += u64::from(channel);
                     }

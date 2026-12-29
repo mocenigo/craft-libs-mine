@@ -621,13 +621,13 @@ impl<K: TextureKey> TextureStore<K> {
         let frame = pass::root_frame_nr(ctx);
         self.answer_ledger(ctx, frame);
         let side = texture_side(ctx);
-        let source = texels(image.size);
+        let source = texels(image.resolution());
         let factor = texture_factor(source, side);
         let image = fit_image(image, side);
         let (texture, picture) = match self.put_packed(ctx, image, frame, side) {
             Ok(packed) => packed,
             Err(image) => {
-                let size = texels(image.size);
+                let size = texels(image.resolution());
                 let (existing, filter, name) = self.with(ctx, |inner| {
                     let existing = inner.handle_of(&key);
                     let name = existing.is_none().then(|| inner.next_texture_name());
@@ -664,7 +664,7 @@ impl<K: TextureKey> TextureStore<K> {
     /// Uploads `image` onto a packed page without installing its entry; gives it back when it needs a texture of its
     /// own. Two passes of one frame share its number, so a page drawn from in the first pass is kept in the second.
     fn put_packed(&self, ctx: &Context, image: ColorImage, frame: u64, side: u32) -> Result<(CachedTexture, Picture), ColorImage> {
-        let size = texels(image.size);
+        let size = texels(image.resolution());
         let Some(max_side) = self.options.packed else {
             return Err(image);
         };
@@ -707,13 +707,13 @@ impl<K: TextureKey> TextureStore<K> {
     /// caller puts the whole picture: packed pictures are small.
     pub fn put_region(&self, ctx: &Context, key: &K, revision: Revision, origin: [u32; 2], image: ColorImage) -> Option<CachedTexture> {
         let frame = pass::root_frame_nr(ctx);
-        let extent = texels(image.size);
+        let extent = texels(image.resolution());
         let (mut handle, source, factor, filter) = self.with(ctx, |inner| {
             inner.roll_uploads(frame);
             inner.region_target(key, origin, extent)
         })?;
         let sent = if factor > 1 { reduce_image(&image, factor) } else { image };
-        let uploaded = byte_size(texels(sent.size));
+        let uploaded = byte_size(texels(sent.resolution()));
         if uploaded > 0 {
             textures::replace_region(&mut handle, [origin[0] / factor, origin[1] / factor], sent, filter);
         }

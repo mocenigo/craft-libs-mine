@@ -255,14 +255,14 @@ fn complete(weak: &Weak<Shared>, image: Arc<ColorImage>) {
 /// multiplication; the buffer length must equal `width * height`; and only then is the byte count compared with
 /// `max_image_bytes`, rejecting a count greater than it (equality is accepted).
 fn checked_image(image: Arc<ColorImage>, max_image_bytes: usize) -> Result<Arc<ColorImage>, ScreenshotError> {
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     if width == 0 || height == 0 {
-        return Err(ScreenshotError::MalformedImage { width, height, pixels: image.pixels.len() });
+        return Err(ScreenshotError::MalformedImage { width, height, pixels: image.pixels().len() });
     }
     let pixels = width.checked_mul(height).ok_or(ScreenshotError::DimensionsOverflow { width, height })?;
     let bytes = pixels.checked_mul(size_of::<Color32>()).ok_or(ScreenshotError::DimensionsOverflow { width, height })?;
-    if image.pixels.len() != pixels {
-        return Err(ScreenshotError::MalformedImage { width, height, pixels: image.pixels.len() });
+    if image.pixels().len() != pixels {
+        return Err(ScreenshotError::MalformedImage { width, height, pixels: image.pixels().len() });
     }
     if bytes > max_image_bytes {
         return Err(ScreenshotError::ImageTooLarge { bytes, max_bytes: max_image_bytes });

@@ -61,7 +61,7 @@ impl Thumbnail {
             return None;
         }
         let block = block.max(1);
-        let [iw, ih] = image.size;
+        let [iw, ih] = image.resolution();
         let (width, height) = (iw.div_ceil(block), ih.div_ceil(block));
         let count = width.checked_mul(height).filter(|&n| n <= MAX_TEXELS)?;
         let paper = opaque_rgb(paper);
@@ -72,7 +72,7 @@ impl Thumbnail {
                 let mut n = 0.0_f32;
                 for y in ty * block..(ty * block).saturating_add(block).min(ih) {
                     for x in tx * block..(tx * block).saturating_add(block).min(iw) {
-                        let color = image.pixels.get(y * iw + x).copied().unwrap_or(Color32::TRANSPARENT);
+                        let color = image.pixels().get(y * iw + x).copied().unwrap_or(Color32::TRANSPARENT);
                         let missing = 1.0 - f32::from(color.a()) / 255.0;
                         for (channel, value) in sum.iter_mut().enumerate() {
                             *value += f32::from(color.to_array()[channel]) + paper[channel] * missing;
@@ -157,10 +157,10 @@ pub fn compose(area: Rect, layers: &[BackdropLayer<'_>], background: Color32) ->
 /// (`TextureStoreOptions::default().filter(TextureOptions::LINEAR)`). `None` for an image over [`MAX_TEXELS`] or with
 /// a side over [`MAX_SIDE`], without touching the store.
 pub fn upload<K: TextureKey>(store: &TextureStore<K>, ctx: &Context, key: K, image: ColorImage) -> Option<CachedTexture> {
-    if !valid_image(&image, MAX_TEXELS) || image.size.iter().any(|&side| side > MAX_SIDE) {
+    if !valid_image(&image, MAX_TEXELS) || image.resolution().iter().any(|&side| side > MAX_SIDE) {
         return None;
     }
-    let revision = Revision::of(&(image.size, &image.pixels));
+    let revision = Revision::of(&(image.resolution(), image.pixels()));
     Some(store.get_or_put(ctx, key, revision, || image))
 }
 
@@ -195,6 +195,6 @@ fn valid_rect(rect: Rect) -> bool {
 }
 
 fn valid_image(image: &ColorImage, limit: usize) -> bool {
-    let [w, h] = image.size;
-    w > 0 && h > 0 && w.checked_mul(h).is_some_and(|n| n <= limit && n == image.pixels.len())
+    let [w, h] = image.resolution();
+    w > 0 && h > 0 && w.checked_mul(h).is_some_and(|n| n <= limit && n == image.pixels().len())
 }

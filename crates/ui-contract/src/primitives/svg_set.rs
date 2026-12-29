@@ -894,7 +894,7 @@ pub(crate) mod trials {
     }
 
     fn texel_alpha(image: &ColorImage, x: usize, y: usize) -> u8 {
-        image.pixels[y * 24 + x].a()
+        image.pixels()[y * 24 + x].a()
     }
 
     #[trial]

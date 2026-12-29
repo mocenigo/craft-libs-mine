@@ -45,7 +45,7 @@ fn rectangle_color(tokens: &UiTokens) -> Option<Color32> {
     use crate::primitives::{Class, Layer};
     let icon = SvgIcon::of(tokens, Direction::Ltr, 24.0, &IconId::from(std::borrow::Cow::Borrowed(NAME)), Mirror::Auto)?;
     let image = icon.layer(24.0, 1.0, Layer::Run { run: 1, class: Class::Fixed });
-    Some(image.pixels[12 * image.size[0] + 17])
+    Some(image.pixels()[12 * image.resolution()[0] + 17])
 }
 
 const RED: Color32 = Color32::from_rgb(0xff, 0, 0);

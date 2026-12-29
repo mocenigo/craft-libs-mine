@@ -507,11 +507,11 @@ fn draw(pixmap: &mut tiny_skia::Pixmap, mark: &Mark, transform: tiny_skia::Trans
         Mark::Icon(rect, icon, color) => {
             let side = rect.width().min(rect.height());
             let mask = icon.mask(side, scale);
-            let [w, h] = mask.size;
+            let [w, h] = mask.resolution();
             // On whole pixels, centred as the painted icon is.
             let left = (origin + rect.center().x * scale - w as f32 / 2.0).round() as i64;
             let top = (origin + rect.center().y * scale - h as f32 / 2.0).round() as i64;
-            composite(pixmap, mask.size, |at| mask.pixels[at].a(), [left, top], *color);
+            composite(pixmap, mask.resolution(), |at| mask.pixels()[at].a(), [left, top], *color);
         }
         Mark::Cutout(art, hole) => draw_cutout(pixmap, art, *hole, transform, scale, origin),
         Mark::Solid(shape, cuts, color) => {

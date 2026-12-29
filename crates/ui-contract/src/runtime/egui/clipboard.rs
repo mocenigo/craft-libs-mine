@@ -136,11 +136,11 @@ pub(crate) fn arrived(ctx: &Context) -> bool {
 /// `image` as straight-alpha RGBA8 pixels, the form every clipboard flavour of a bitmap carries. A side too long for
 /// a `u32` gives an image that is not whole, which a write refuses.
 pub(crate) fn clipboard_image(image: &ColorImage) -> ClipboardImage {
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     ClipboardImage {
         width: u32::try_from(width).unwrap_or(0),
         height: u32::try_from(height).unwrap_or(0),
-        rgba: image.pixels.iter().flat_map(|pixel| pixel.to_srgba_unmultiplied()).collect(),
+        rgba: image.pixels().iter().flat_map(|pixel| pixel.to_srgba_unmultiplied()).collect(),
     }
 }
 
