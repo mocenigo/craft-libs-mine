@@ -177,7 +177,7 @@ fn a_page_picture_maps_texel_for_texel_onto_device_pixels() {
             .iter()
             .find_map(|shape| match shape {
                 egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
-                    let size = textures.meta(mesh.texture_id)?.size;
+                    let size = textures.meta(mesh.texture_id)?.resolution;
                     let span = |pick: fn(&egui::epaint::Vertex) -> egui::Pos2| {
                         mesh.vertices.iter().fold(egui::Rect::NOTHING, |r, v| r.union(egui::Rect::from_pos(pick(v))))
                     };
@@ -254,7 +254,7 @@ fn gapless_page_pictures_cover_their_shared_edges() {
                 .iter()
                 .filter_map(|shape| match shape {
                     egui::Shape::Mesh(mesh) if mesh.texture_id != egui::TextureId::default() => {
-                        let size = textures.meta(mesh.texture_id)?.size;
+                        let size = textures.meta(mesh.texture_id)?.resolution;
                         let span = |pick: fn(&egui::epaint::Vertex) -> egui::Pos2| {
                             mesh.vertices.iter().fold(egui::Rect::NOTHING, |r, v| r.union(egui::Rect::from_pos(pick(v))))
                         };
