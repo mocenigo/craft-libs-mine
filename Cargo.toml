@@ -405,19 +405,19 @@ jxl-color = { path = "vendor/jxl-color" }
 jxl-frame = { path = "vendor/jxl-frame" }
 jxl-oxide = { path = "vendor/jxl-oxide" }
 jxl-render = { path = "vendor/jxl-render" }
-ecolor = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-emath = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-epaint = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-epaint_default_fonts = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-egui = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-egui-winit = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-egui-wgpu = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-egui_glow = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-egui_kittest = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
-eframe = { git = "https://github.com/mocenigo/egui-mine.git", rev = "bf84f09ce640571fcfc7f66c391b2299d15b1914" }
+ecolor = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+emath = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+epaint = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+epaint_default_fonts = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+egui = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+egui-winit = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+egui-wgpu = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+egui_glow = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+egui_kittest = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
+eframe = { git = "https://github.com/mocenigo/egui-mine.git", rev = "9b86e96f00980ccf74a186d813424f0a201a8523" }
 # egui-winit at the egui rev above calls `with_tool_window` and the X11 `with_skip_taskbar`, which
 # this winit rev adds. Move the two pins together; craft::egui_fork::{WINIT_GIT, WINIT_REV} must equal this entry.
-winit ={ git = "https://github.com/mocenigo/winit-mine.git", rev = "fc45fecf8089e02d94182c18e81ac33436a8f1a7" }
+winit ={ git = "https://github.com/mocenigo/winit-mine.git", rev = "bc8044e0656db5138da050e5fdeb49cebab1ed5e" }
 
 # symphonia's FLAC decoder restores LPC samples as `residual + (prediction as i32)`. In a valid
 # 32-bit stream the prediction can leave the i32 range while the sum does not, so a debug build

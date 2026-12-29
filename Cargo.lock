@@ -6757,7 +6757,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "bytemuck",
  "emath",
@@ -6816,7 +6816,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -6851,7 +6851,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "accesskit",
  "ahash",
@@ -6870,7 +6870,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -6878,6 +6878,8 @@ dependencies = [
  "egui",
  "epaint",
  "log",
+ "objc2-core-graphics",
+ "objc2-quartz-core 0.3.2",
  "profiling",
  "thiserror 2.0.21",
  "type-map",
@@ -6889,7 +6891,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -6910,7 +6912,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "bytemuck",
  "egui",
@@ -6923,7 +6925,7 @@ dependencies = [
 [[package]]
 name = "egui_kittest"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "eframe",
  "egui",
@@ -6976,7 +6978,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "bytemuck",
 ]
@@ -7049,7 +7051,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -7068,14 +7070,15 @@ dependencies = [
  "unicode-bidi",
  "unicode-general-category",
  "unicode-properties",
+ "unicode-script",
  "unicode-segmentation",
- "vello_cpu 0.2.0",
+ "vello_cpu 0.3.0",
 ]
 
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/mocenigo/egui-mine.git?rev=bf84f09ce640571fcfc7f66c391b2299d15b1914#bf84f09ce640571fcfc7f66c391b2299d15b1914"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=9b86e96f00980ccf74a186d813424f0a201a8523#9b86e96f00980ccf74a186d813424f0a201a8523"
 dependencies = [
  "brotli 9.1.1",
  "brotli-decompressor 6.3.1",
@@ -7258,6 +7261,12 @@ name = "fearless_simd"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b97b65636e5b9ef369943878ac74335ba1c55c1cb6adbf1e2c293c624248d693"
+
+[[package]]
+name = "fearless_simd"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4beca3cb2444e3304ac30843cc091f44ed58932353cd492ce740067bfce6b12"
 
 [[package]]
 name = "feature-root"
@@ -7984,6 +7993,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "glifo"
+version = "0.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9f1218dedd5348c1b166ec3b8b3cbca49d2f527bd43b3fa072ea5123c523ed3f"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "hashbrown 0.17.1",
+ "log",
+ "peniko",
+ "png 0.18.1",
+ "skrifa 0.44.0",
+ "smallvec",
+ "vello_common 0.3.0",
+]
+
+[[package]]
 name = "glob"
 version = "0.3.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8272,7 +8298,7 @@ dependencies = [
 name = "hayro-jbig2"
 version = "0.3.0"
 dependencies = [
- "fearless_simd",
+ "fearless_simd 0.4.1",
  "hayro-ccitt",
 ]
 
@@ -8282,7 +8308,7 @@ version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c75ab947623ef4ccaa7acf0579edf7cbb5a73838e3839a7be73335e522f433a1"
 dependencies = [
- "fearless_simd",
+ "fearless_simd 0.4.1",
 ]
 
 [[package]]
@@ -14667,7 +14693,7 @@ name = "vello_common"
 version = "0.0.8"
 dependencies = [
  "bytemuck",
- "fearless_simd",
+ "fearless_simd 0.4.1",
  "guillotiere",
  "hashbrown 0.17.1",
  "log",
@@ -14684,7 +14710,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19d672facaa2d697285a786cd9d44d614cd2ce54cdc022504bf339f8fff3b750"
 dependencies = [
  "bytemuck",
- "fearless_simd",
+ "fearless_simd 0.4.1",
  "guillotiere",
  "hashbrown 0.17.1",
  "log",
@@ -14701,7 +14727,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbb2141a2bca6e6d598e471fd4d1d7eed8e020aad6a28187edda07f091a325dd"
 dependencies = [
  "bytemuck",
- "fearless_simd",
+ "fearless_simd 0.4.1",
+ "guillotiere",
+ "log",
+ "peniko",
+ "png 0.18.1",
+ "smallvec",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "vello_common"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73c2fbe53548bcd25c8ff42f75a93770a8611a16b37bee56d7ef7b44e36027f1"
+dependencies = [
+ "bytemuck",
+ "fearless_simd 0.7.0",
  "guillotiere",
  "log",
  "peniko",
@@ -14736,6 +14778,19 @@ dependencies = [
  "rayon",
  "thread_local",
  "vello_common 0.2.0",
+]
+
+[[package]]
+name = "vello_cpu"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed1fec424fbba6acf6cbc78bb526447eb77590d95f40419d598870fe37535212"
+dependencies = [
+ "bytemuck",
+ "glifo 0.4.0",
+ "hashbrown 0.17.1",
+ "png 0.18.1",
+ "vello_common 0.3.0",
 ]
 
 [[package]]
@@ -15598,7 +15653,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/mocenigo/winit-mine.git?rev=fc45fecf8089e02d94182c18e81ac33436a8f1a7#fc45fecf8089e02d94182c18e81ac33436a8f1a7"
+source = "git+https://github.com/mocenigo/winit-mine.git?rev=bc8044e0656db5138da050e5fdeb49cebab1ed5e#bc8044e0656db5138da050e5fdeb49cebab1ed5e"
 dependencies = [
  "ahash",
  "android-activity",
