@@ -591,6 +591,40 @@ fn a_windowed_dialog_blocks_the_document_window_behind_it() {
     assert!(ctx.memory(|m| m.top_modal_layer().is_none()), "the block lifts when the panel closes");
 }
 
+/// The document command router sees the same modal as the pointer guard.
+#[trial]
+fn a_windowed_modal_blocks_craft_commands_until_closed() {
+    let windows = craft_ui_test_kit::windows::Windows::new();
+    let mut host = DialogHost::new();
+    let id = host.open(Windowed { key: "panel", shows: 0, finish: None });
+    let frame = |host: &mut DialogHost| {
+        windows.frame(Vec::new(), Vec::new(), |ui| host.run_windowed(ui.ctx()));
+    };
+    frame(&mut host);
+    frame(&mut host);
+    assert!(any_open(&windows.ctx, OpenFilter::Modal));
+    host.close_by_id(id);
+    frame(&mut host);
+    assert!(!any_open(&windows.ctx, OpenFilter::Modal));
+}
+
+/// A window close wins over an answer first produced by that pass, but cannot undo an accepted OK.
+#[trial]
+fn a_windowed_native_close_preserves_only_an_already_accepted_answer() {
+    for accepted in [false, true] {
+        let windows = craft_ui_test_kit::windows::Windows::new();
+        let mut host = DialogHost::new();
+        host.open(Windowed { key: if accepted { "accepted" } else { "panel" }, shows: 0, finish: None });
+        let frame = |host: &mut DialogHost| windows.frame(Vec::new(), Vec::new(), |ui| host.run_windowed(ui.ctx()));
+        let out = frame(&mut host);
+        let panel = out.builders.iter().find(|(_, b)| b.title.as_deref() == Some("Panel")).unwrap().0;
+        host.get_mut::<Windowed>().unwrap().finish = Some(DialogResult::Ok(9));
+        windows.close(panel);
+        frame(&mut host);
+        assert_eq!(host.take::<Windowed>(), Some(if accepted { DialogResult::Ok(9) } else { DialogResult::Cancel }));
+    }
+}
+
 /// A pass where the dialog drew nothing (as a measuring pass draws it) leaves its window's size alone: the window
 /// shrunk to its margins would leave the content no room to grow it back, a sliver nobody can use while it blocks the
 /// document window.
@@ -690,27 +724,44 @@ fn a_windowed_dialog_finishes_an_accepted_answer_if_its_window_is_refused() {
 /// A modal child in the document takes the keys and the pointer above its parent's window block.
 #[trial]
 fn a_windowed_parent_leaves_its_hosted_child_interactive() {
-    let host = Rc::new(RefCell::new(DialogHost::new()));
-    let shown = host.clone();
-    let mut fixture = Fixture::new(move |ui| {
-        let mut host = shown.borrow_mut();
-        host.run(ui);
-        host.run_windowed(ui.ctx());
-    });
-    let parent = host.borrow_mut().open(Windowed { key: "panel", shows: 0, finish: None });
-    fixture.idle(5);
+    use craft_ui::testing::input::key_press;
+
+    let windows = craft_ui_test_kit::windows::Windows::new();
+    let mut host = DialogHost::new();
+    let frame = |host: &mut DialogHost, events| {
+        windows.frame(events, vec![], |ui| {
+            host.run(ui);
+            host.run_windowed(ui.ctx());
+        })
+    };
+    let parent = host.open(Windowed { key: "panel", shows: 0, finish: None });
     for enter in [true, false] {
-        host.borrow_mut().open_child(HostedAlert::new(Alert::new("Child notice", "Child message")), parent);
-        fixture.idle(6);
-        if enter {
-            fixture.key(egui::Key::Enter, Modifiers::NONE);
-        } else {
-            let ok = fixture.by_label("OK").expect("the child shows OK");
-            fixture.click(&ok);
+        host.open_child(HostedAlert::new(Alert::new("Child notice", "Child message")), parent);
+        for _ in 0..5 {
+            frame(&mut host, vec![]);
         }
-        fixture.idle(4);
-        assert_eq!(host.borrow_mut().take::<HostedAlert>(), Some(DialogResult::Ok(())), "enter = {enter}");
-        assert!(host.borrow().is_open::<Windowed>());
+        let out = frame(&mut host, vec![]);
+        assert!(out.builders.iter().any(|(_, b)| b.title.as_deref() == Some("Panel")));
+        if enter {
+            frame(&mut host, vec![key_press(egui::Key::Enter, Modifiers::NONE)]);
+        } else {
+            let at = out
+                .texts
+                .iter()
+                .find(|(id, _)| *id == ViewportId::ROOT)
+                .and_then(|(_, texts)| texts.iter().find(|t| t.text == "OK"))
+                .expect("the child paints OK")
+                .visible_bounds
+                .center();
+            for event in [pointer::moved(at), pointer::press(at), pointer::release(at)] {
+                frame(&mut host, vec![event]);
+            }
+        }
+        for _ in 0..4 {
+            frame(&mut host, vec![]);
+        }
+        assert_eq!(host.take::<HostedAlert>(), Some(DialogResult::Ok(())), "enter = {enter}");
+        assert!(host.is_open::<Windowed>());
     }
 }
 
@@ -4983,6 +5034,33 @@ fn focus_return_skips_a_parent_dialog_that_closed_under_its_question() {
     assert!(host.borrow_mut().take::<HostedAlert>().is_some(), "Enter answers the question");
     assert_ne!(fixture.tree().focused_key(), ask_button.node, "the focus does not go back to the closed dialog's control");
     assert_eq!(fixture.tree().focused_key(), opener.node, "the focus goes back to the window's opener of the closed dialog");
+}
+
+#[trial]
+fn a_bare_dialog_keeps_the_chosen_opening_focus_and_escape_rule() {
+    let open = Rc::new(Cell::new(true));
+    let shown = open.clone();
+    let mut name = String::new();
+    let mut fixture = Fixture::new(move |ui| {
+        let mut now = shown.get();
+        Dialog::new("Tool options")
+            .opened(Bind::bound(&mut now))
+            .buttons([FooterButton::new("OK", DialogRole::Accept)])
+            .initial_focus(craft_ui::runtime::focus::Initial::Default)
+            .escape_leaves_fields(true)
+            .bare()
+            .show(ui, |ui, _| {
+                TextField::new("Name", Bind::bound(&mut name)).show(ui);
+            });
+        shown.set(now);
+    });
+    fixture.settle();
+    assert_eq!(fixture.tree().focused_key(), fixture.by_label("OK").unwrap().node);
+    let field = fixture.by_label("Name").unwrap();
+    fixture.click(&field).key(egui::Key::Escape, Modifiers::NONE).settle();
+    assert!(open.get());
+    fixture.key(egui::Key::Escape, Modifiers::NONE).settle();
+    assert!(!open.get());
 }
 
 /// A dialog opens with the focus on its default button, in the footer: the page keys scroll its body from there.

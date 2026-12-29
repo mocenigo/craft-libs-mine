@@ -194,6 +194,66 @@ fn a_bare_dialog_shows_a_refusal_until_a_stop_changes() {
     assert!(fixture.by_label("Not allowed").is_none(), "a stop set on the page ends the refusal");
 }
 
+/// The Paragraph panel's Tabs page over a paragraph without stops: the Enter that ends typing in Default tab stops takes
+/// the value and leaves the dialog open (the reported bug: it answered OK).
+#[trial]
+fn enter_in_default_tab_stops_on_the_tabs_page_leaves_the_dialog_open() {
+    let format = ParagraphFormat { breaks: Some(LineBreakOptions::default()), asian: Some(AsianTypography::default()), ..ParagraphFormat::default() };
+    let dialog = ParagraphDialog::new(format).word(true).held_ok().bare(true).tabs_page(TabStopsDialog::new(Vec::new(), 36.0));
+    let dialog = Rc::new(RefCell::new(dialog));
+    let shown = dialog.clone();
+    let mut fixture = Fixture::new(move |ui| {
+        let _ = shown.borrow_mut().show(ui, &DialogStack::default());
+    });
+    fixture.idle(30);
+    let page = fixture.by_label("Tabs").expect("the Tabs page's tab is shown");
+    fixture.click(&page).idle(4);
+    let field = fixture.by_label("Default tab stops:").expect("the default interval's field");
+    fixture.click(&field).idle(4);
+    fixture.key(egui::Key::A, egui::Modifiers::COMMAND).type_text("50").key(egui::Key::Enter, egui::Modifiers::NONE).idle(4);
+    assert!(dialog.borrow_mut().take_ok().is_none(), "the Enter that ends the edit files no answer");
+    fixture.key(egui::Key::Enter, egui::Modifiers::NONE).idle(4);
+    assert!(dialog.borrow_mut().take_ok().is_some(), "the next Enter is OK");
+}
+
+/// The Paragraph panel's Tabs page, on the Default tab stops field. `typed` is typed there after a click; `rerun` makes
+/// egui run the frame of the first Enter twice (a layout change asks for it). Returns whether that Enter answered, and
+/// whether the Enter after it did.
+fn enters_in_default_tab_stops(typed: Option<&str>, rerun: bool) -> (bool, bool) {
+    let format = ParagraphFormat { breaks: Some(LineBreakOptions::default()), asian: Some(AsianTypography::default()), ..ParagraphFormat::default() };
+    let dialog = ParagraphDialog::new(format).word(true).held_ok().bare(true).tabs_page(TabStopsDialog::new(Vec::new(), 36.0));
+    let dialog = Rc::new(RefCell::new(dialog));
+    let discard = Rc::new(std::cell::Cell::new(false));
+    let (shown, again) = (dialog.clone(), discard.clone());
+    let mut fixture = Fixture::new(move |ui| {
+        if again.take() {
+            ui.ctx().request_discard("the frame runs twice");
+        }
+        let _ = shown.borrow_mut().show(ui, &DialogStack::default());
+    });
+    fixture.idle(30);
+    let page = fixture.by_label("Tabs").expect("the Tabs page's tab is shown");
+    fixture.click(&page).idle(4);
+    let field = fixture.by_label("Default tab stops:").expect("the default interval's field");
+    fixture.click(&field).idle(4);
+    if let Some(text) = typed {
+        fixture.key(egui::Key::A, egui::Modifiers::COMMAND).type_text(text);
+    }
+    discard.set(rerun);
+    fixture.key(egui::Key::Enter, egui::Modifiers::NONE).idle(4);
+    let first = dialog.borrow_mut().take_ok().is_some();
+    fixture.key(egui::Key::Enter, egui::Modifiers::NONE).idle(4);
+    (first, dialog.borrow_mut().take_ok().is_some())
+}
+
+/// Clicked into without an edit, the field still holds the first Enter (Set is the default button meanwhile); the next
+/// Enter is OK. Also when egui runs the first Enter's frame twice.
+#[trial]
+fn enter_in_a_field_only_clicked_into_or_in_a_rerun_frame_leaves_the_dialog_open() {
+    assert_eq!(enters_in_default_tab_stops(None, false), (false, true), "clicked into, not edited");
+    assert_eq!(enters_in_default_tab_stops(Some("50"), true), (false, true), "edited, the Enter's frame run twice");
+}
+
 /// The command key follows the host's result path even on cancellation, which has no typed answer to carry it.
 #[trial]
 fn text_dialog_results_keep_the_opt_in_command_key_on_cancel_and_accept() {
@@ -364,6 +424,55 @@ fn changing_the_edit_target_drops_an_unfinished_value_in_every_paragraph_number_
 
         fixture.key(Key::A, Modifiers::COMMAND).type_text("3+1").key(Key::Enter, Modifiers::NONE).settle();
         assert_eq!(edits.borrow().iter().map(|(at, _)| *at).collect::<Vec<_>>(), [1], "{label}: a value typed for the new target commits to it");
+    }
+}
+
+#[trial]
+fn position_enter_on_the_tabs_page_sets_once_in_the_first_edit_frame() {
+    use craft_ui::testing::{
+        focus::key_release,
+        input::{key_press, text},
+        pointer,
+    };
+    use egui::{Key, Modifiers};
+    for bare in [true, false] {
+        let format =
+            ParagraphFormat { breaks: Some(LineBreakOptions::default()), asian: Some(AsianTypography::default()), ..ParagraphFormat::default() };
+        let dialog =
+            ParagraphDialog::new(format).word(true).held_ok().bare(bare).tabs_page(TabStopsDialog::new(Vec::new(), 36.0)).tab(ParagraphTab::Tabs);
+        let dialog = Rc::new(RefCell::new(dialog));
+        let discard = Rc::new(std::cell::Cell::new(false));
+        let (shown, again) = (dialog.clone(), discard.clone());
+        let mut fixture = Fixture::new(move |ui| {
+            if again.take() {
+                ui.ctx().request_discard("the frame runs twice");
+            }
+            let _ = shown.borrow_mut().show(ui, &DialogStack::default());
+        });
+        fixture.idle(30);
+        let pos = fixture.by_label("Tab stop position:").unwrap().center();
+        fixture.frame(vec![pointer::moved(pos)]);
+        discard.set(true);
+        fixture.frame(vec![
+            pointer::press(pos),
+            pointer::release(pos),
+            key_press(Key::A, Modifiers::COMMAND),
+            text("100"),
+            key_press(Key::Enter, Modifiers::NONE),
+        ]);
+        assert!(fixture.passes() > 1);
+        assert!(dialog.borrow_mut().take_ok().is_none());
+        // The click takes the first frame. Rerun the frame that receives the held keys too.
+        discard.set(true);
+        fixture.frame(Vec::new());
+        assert!(fixture.passes() > 1);
+        assert!(dialog.borrow_mut().take_ok().is_none());
+        fixture.frame(vec![key_release(Key::A, Modifiers::COMMAND), key_release(Key::Enter, Modifiers::NONE)]).idle(3);
+        assert!(dialog.borrow_mut().take_ok().is_none());
+        fixture.key(Key::Enter, Modifiers::NONE);
+        let stops = dialog.borrow_mut().take_ok().expect("next Enter is OK").tabs.unwrap().stops;
+        assert_eq!(stops.len(), 1);
+        assert_eq!(stops[0].position, 100.0);
     }
 }
 

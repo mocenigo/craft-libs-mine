@@ -682,6 +682,12 @@ impl ParagraphDialog {
         self.tabs.is_some() && self.paged()
     }
 
+    /// The Tabs page's dialog while that page is the one shown: its fields hold Enter and Escape only then.
+    fn tabs_on_screen(&mut self) -> Option<&mut TabStopsDialog> {
+        let shown = self.tab == ParagraphTab::Tabs && self.tabs_shown();
+        self.tabs.as_mut().filter(|_| shown)
+    }
+
     /// Whether the dialog's values are still those of the refused `answer`: the format and the Tabs page's stops.
     fn matches(&self, answer: &ParagraphAnswer) -> bool {
         answer.format == self.format && self.tabs.as_ref().zip(answer.tabs.as_ref()).is_none_or(|(tabs, refused)| tabs.matches(refused))
@@ -692,14 +698,8 @@ impl ParagraphDialog {
     /// window too many.
     #[must_use]
     pub fn tabs_page(mut self, tabs: TabStopsDialog) -> Self {
-        self.tabs = Some(tabs);
+        self.tabs = Some(tabs.bare(self.bare));
         self
-    }
-
-    /// Whether a tab stop's position edit is under way on the Tabs page shown: an edit left behind on another page
-    /// does not hold Enter and Escape there.
-    fn tabs_editing(&self) -> bool {
-        self.paged() && self.tab == ParagraphTab::Tabs && self.tabs.as_ref().is_some_and(TabStopsDialog::editing)
     }
 
     fn body(&mut self, ui: &mut Ui, scope: &Scope<'_>, valid: &Cell<bool>) {
@@ -952,6 +952,7 @@ impl ParagraphDialog {
     #[must_use]
     pub fn bare(mut self, on: bool) -> Self {
         self.bare = on;
+        self.tabs = self.tabs.take().map(|tabs| tabs.bare(on));
         self
     }
 
@@ -966,9 +967,6 @@ impl ParagraphDialog {
         refusal: Option<Label>,
     ) -> Option<usize> {
         let mut picked = None;
-        // The body applies this pass's edits before the keys are read: the state before it says whether a key ended a
-        // tab stop's position edit, the state after whether one began.
-        let editing = self.tabs_editing();
         // The pages take a fixed width, as the dialog's do, so a window that follows its content keeps one width and
         // follows only the height of the page shown (the preview fills what it is given).
         ui.horizontal_top(|ui| {
@@ -984,19 +982,20 @@ impl ParagraphDialog {
                 let enabled = valid.get() && !waiting;
                 for (at, label) in labels.iter().cloned().enumerate() {
                     let button = Button::new(label).sizing(Sizing::FillWidth).enabled(at == CANCEL || enabled);
-                    let button = if at == OK { button.variant(Variant::PRIMARY) } else { button };
+                    // While a field on the Tabs page holds Enter, OK is not the default button.
+                    let default = at == OK && self.tabs_on_screen().is_none_or(|tabs| tabs.ok_is_default());
+                    let button = if default { button.variant(Variant::PRIMARY) } else { button };
                     if button.show(ui).clicks == 1 {
                         picked = Some(at);
                     }
                 }
             });
         });
-        let editing = editing || self.tabs_editing();
         // Enter as a footer's default button takes it, and the Escape no component took.
         let keys = (keys::take_submit(ui.ctx()), keys::with_window_intents(ui.ctx(), false, |window| window.take(keys::Intent::Cancel)));
         picked.or(match keys {
-            // An Enter or Escape that begins or ends a tab stop's position edit is the edit's, not the dialog's.
-            _ if editing => None,
+            // An Enter or Escape a field on the Tabs page holds is the field's, not the dialog's.
+            _ if self.tabs_on_screen().is_some_and(|tabs| tabs.field_holds_keys(ui.ctx())) => None,
             (_, true) => Some(CANCEL),
             (true, _) if valid.get() && !waiting => Some(OK),
             _ => None,
@@ -1076,7 +1075,9 @@ impl StackDialog for ParagraphDialog {
                 _ => None,
             };
         }
+        let enter = self.tabs_on_screen().is_some_and(|tabs| !tabs.field_holds_keys(ui.ctx()));
         let shown = Dialog::new(words.title.clone())
+            .close_on_enter(enter)
             .button_place(ButtonPlace::Side)
             .buttons(buttons)
             .settle_buttons(|_, buttons| {

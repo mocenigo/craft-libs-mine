@@ -1023,6 +1023,9 @@ impl DialogHost {
             builder = builder.with_close_button(!blocked);
             let shown = ctx.try_show_viewport_immediate(viewport, builder, |ui, _| {
                 let close = !blocked && ui.input(|i| i.viewport().close_requested());
+                if close && !self.finishes_accepted(at) {
+                    return (None, None, size, true);
+                }
                 let DialogHost { stack, open, key_values, .. } = &mut *self;
                 let dialog = &mut open[at];
                 let opener = dialog.opener;

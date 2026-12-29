@@ -26,7 +26,7 @@ use craft_ui::list::ListRow;
 use craft_ui::notices::{Notice, NoticeLayout};
 use craft_ui::pickers::Select;
 use craft_ui::runtime::env::{Env, Label, Units};
-use craft_ui::runtime::focus::{self, FocusTarget};
+use craft_ui::runtime::focus::{self, FocusOrigin, FocusTarget};
 use craft_ui::runtime::keys;
 use craft_ui::runtime::words::CommonWords;
 use craft_ui::sections::{DialogRole, FooterButton};
@@ -112,10 +112,14 @@ pub enum TabStopsParts {
 ///   leader `Select` whose options read as Word's list does ("1 ……"). Editing the position keeps the rows in order
 ///   until the edit ends, then [`TabStopsDialog::normalize`] restores position order and merges stops moved onto one
 ///   another (the edited row wins).
-/// - Set adds a stop at the next free multiple of the default interval after the last stop, left aligned, no leader,
-///   selected; Clear moves the selected stop to "to be cleared"; Clear All clears every stop.
+/// - The Tab stop position box shows the position typed there, or else the next free step, where Set puts a stop: the
+///   default interval when there are no stops. After Set it moves on to the next free step. Set puts a stop at the box's position, or, when a stop already holds it (or the box is
+///   empty), at the next free multiple of the default interval after the last stop; the new stop is left aligned, no
+///   leader, selected. Clear moves the selected stop to "to be cleared"; Clear All clears every stop.
 /// - Positions are clamped to ±[`MAX_POSITION`]; at most [`MAX_STOPS`] stops are read from a paragraph.
-/// - Keys: Enter is OK unless a field owns it, Escape is Cancel.
+/// - Keys: a number field (Default tab stops, Tab stop position, a row's position) holds Enter and Escape from when the
+///   user moves focus into it, clicks it or types in it until it takes one of them (`FieldKeys`). Enter in the Tab stop
+///   position box is Set; in another field it takes the value. Otherwise Enter is OK and Escape is Cancel.
 #[derive(craft_ui::contract::Pattern)]
 pub struct TabStopsDialog {
     key: Option<String>,
@@ -129,8 +133,12 @@ pub struct TabStopsDialog {
     unit: DocUnit,
     /// The row and position an in-place position edit began from, for Escape.
     draft: Option<(usize, f32)>,
+    /// Which number field holds Enter and Escape.
+    keys: FieldKeys,
     /// The selected row's Position field takes the focus the next time it shows: Set moves into the new stop.
     to_edit: bool,
+    /// The Tab stop position box's value, points: Set or Enter there puts a stop at it, as in Word.
+    typed_position: Option<f32>,
     /// Whether OK files its result for the app to judge instead of closing.
     hold: bool,
     /// Whether the dialog draws only its content and its Cancel and OK, for a window of its own that has the title and
@@ -169,7 +177,9 @@ impl TabStopsDialog {
             edited: None,
             unit: DocUnit::default(),
             draft: None,
+            keys: FieldKeys::default(),
             to_edit: false,
+            typed_position: None,
             hold: false,
             bare: false,
             held: HeldAnswer::new(),
@@ -189,7 +199,26 @@ impl TabStopsDialog {
         if self.stops.len() >= MAX_STOPS {
             return;
         }
-        let step = if self.default_interval.is_finite() && self.default_interval > 0.0 { self.default_interval } else { FALLBACK_INTERVAL };
+        let Some(position) = self.next_step() else { return };
+        self.stops.push(TabStop { position, align: TabAlign::Left, leader: TabLeader::None });
+        self.stops.sort_by(|a, b| a.position.total_cmp(&b.position));
+        self.selected = self.stops.iter().position(|stop| (stop.position - position).abs() < SAME_POSITION);
+        // The box moves on to the next free step, where the next Set puts a stop.
+        self.typed_position = None;
+        self.edited = None;
+        self.to_edit = self.selected.is_some();
+    }
+
+    /// Where Set puts a stop when no position is typed: the next free multiple of the default interval after the last
+    /// stop, past cleared positions; `None` past [`MAX_POSITION`]. An empty Tab stop position box shows it.
+    fn next_step(&self) -> Option<f32> {
+        // A step under SAME_POSITION lands on the stop it leaves (an imported interval is not clamped), so the search
+        // would not end.
+        let step = if self.default_interval.is_finite() && self.default_interval > 0.0 {
+            self.default_interval.max(SAME_POSITION)
+        } else {
+            FALLBACK_INTERVAL
+        };
         let taken = |at: f32| {
             self.stops.iter().any(|stop| (stop.position - at).abs() < SAME_POSITION)
                 || self.cleared.iter().any(|gone| (gone - at).abs() < SAME_POSITION)
@@ -199,14 +228,40 @@ impl TabStopsDialog {
         while taken(position) && position <= MAX_POSITION {
             position += step;
         }
-        if !position.is_finite() || position > MAX_POSITION {
+        (position.is_finite() && position <= MAX_POSITION).then_some(position)
+    }
+
+    /// Set, and Enter in the Tab stop position box: a stop at the typed position if no stop holds it, otherwise at the
+    /// next free step, so Set always adds a stop.
+    fn set(&mut self) {
+        let held = |at: f32| self.stops.iter().any(|stop| (stop.position - at).abs() < SAME_POSITION);
+        match self.typed_position.filter(|at| !held(*at)) {
+            Some(position) => self.set_at(position),
+            None => self.new_stop(),
+        }
+    }
+
+    /// Set with a position typed in the Tab stop position box: a stop there (Left, no leader), or the stop already
+    /// there selected. A cleared position it lands on is no longer cleared.
+    pub fn set_at(&mut self, position: f32) {
+        if !position.is_finite() {
             return;
         }
-        self.stops.push(TabStop { position, align: TabAlign::Left, leader: TabLeader::None });
-        self.stops.sort_by(|a, b| a.position.total_cmp(&b.position));
-        self.selected = self.stops.iter().position(|stop| (stop.position - position).abs() < SAME_POSITION);
-        self.edited = None;
-        self.to_edit = self.selected.is_some();
+        let range = self.position_range();
+        let position = position.clamp(*range.start(), *range.end());
+        let at = |stops: &[TabStop]| stops.iter().position(|stop| (stop.position - position).abs() < SAME_POSITION);
+        if at(&self.stops).is_none() {
+            if self.stops.len() >= MAX_STOPS {
+                return;
+            }
+            self.normalize();
+            self.stops.push(TabStop { position, align: TabAlign::Left, leader: TabLeader::None });
+            self.stops.sort_by(|a, b| a.position.total_cmp(&b.position));
+            self.cleared.retain(|gone| (gone - position).abs() >= SAME_POSITION);
+        }
+        self.selected = at(&self.stops);
+        // The box moves on to the next free step, where the next Set puts a stop.
+        self.typed_position = None;
     }
 
     /// Position order after in-place edits, merging stops within [`SAME_POSITION`] (the edited
@@ -348,9 +403,20 @@ impl TabStopsDialog {
         self.body(ui, &words, &units);
     }
 
-    /// Whether a stop's position is being edited in place, where Enter and Escape end the edit.
-    pub(crate) fn editing(&self) -> bool {
-        self.edited.is_some() || self.draft.is_some()
+    /// A key taken by a field stays taken through any further pass of that frame.
+    pub(crate) fn field_holds_keys(&self, ctx: &egui::Context) -> bool {
+        self.keys.active.is_some() || self.keys.taken == Some(ctx.cumulative_frame_nr())
+    }
+
+    /// Whether OK is the default button: no number field holds Enter.
+    pub(crate) fn ok_is_default(&self) -> bool {
+        self.keys.active.is_none()
+    }
+
+    /// Whether Set is the default button: drawn bare (a window of its own, or a bare dialog's page), while the Tab stop
+    /// position box holds Enter, which is Set there.
+    pub(crate) fn set_is_default(&self) -> bool {
+        self.bare && self.keys.active == Some(NumberField::Position)
     }
 
     /// The bare content: the body and a refused answer's reason above Cancel and OK at its end; the button picked, if
@@ -365,9 +431,6 @@ impl TabStopsDialog {
         refusal: Option<Label>,
     ) -> Option<usize> {
         let mut picked = None;
-        // The body applies this pass's edits before the keys are read: the state before it says whether a key ended an
-        // edit, the state after whether one began.
-        let editing = self.editing();
         ui.vertical(|ui| {
             ui.set_width(BARE_WIDTH);
             self.body(ui, words, units);
@@ -378,7 +441,9 @@ impl TabStopsDialog {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                 // Right to left: OK at the end, Cancel before it.
                 let [ok, cancel] = labels;
-                if Button::new(ok).variant(Variant::PRIMARY).enabled(!waiting).show(ui).clicks == 1 {
+                let ok = Button::new(ok).enabled(!waiting);
+                let ok = if self.ok_is_default() { ok.variant(Variant::PRIMARY) } else { ok };
+                if ok.show(ui).clicks == 1 {
                     picked = Some(OK);
                 }
                 if Button::new(cancel).show(ui).clicks == 1 {
@@ -386,12 +451,10 @@ impl TabStopsDialog {
                 }
             });
         });
-        let editing = editing || self.editing();
         // Enter as a footer's default button takes it, and the Escape no component took.
         let keys = (keys::take_submit(ui.ctx()), keys::with_window_intents(ui.ctx(), false, |window| window.take(keys::Intent::Cancel)));
         picked.or(match keys {
-            // An Enter or Escape that begins or ends a position edit is the edit's.
-            _ if editing => None,
+            _ if self.field_holds_keys(ui.ctx()) => None,
             (_, true) => Some(CANCEL),
             (true, _) if !waiting => Some(OK),
             _ => None,
@@ -543,6 +606,7 @@ impl StackDialog for TabStopsDialog {
             };
         }
         let shown = Dialog::new(words.title.clone())
+            .close_on_enter(!self.field_holds_keys(ui.ctx()))
             .buttons(buttons)
             .settle_buttons(|_, buttons| {
                 if let Some(ok) = buttons.first_mut() {
@@ -596,8 +660,11 @@ enum CellEdit {
 
 impl TabStopsDialog {
     fn body(&mut self, ui: &mut Ui, words: &TabStopsWords, units: &Units) {
-        self.default_row(ui, words);
-        self.table(ui, words, units);
+        let mut fields = Vec::new();
+        self.default_row(ui, words, &mut fields);
+        self.position_row(ui, words, &mut fields);
+        self.table(ui, words, units, &mut fields);
+        self.keys.follow(ui.ctx(), &fields);
         self.buttons(ui, words);
         if !self.cleared.is_empty() {
             let positions: Vec<String> = self.cleared.iter().map(|gone| self.text(units, *gone)).collect();
@@ -610,7 +677,7 @@ impl TabStopsDialog {
         units.show(self.unit.kind, shown(units, self.unit, f64::from(points)))
     }
 
-    fn default_row(&mut self, ui: &mut Ui, words: &TabStopsWords) {
+    fn default_row(&mut self, ui: &mut Ui, words: &TabStopsWords, fields: &mut Vec<FieldPass>) {
         let unit = self.unit;
         let points = Mixed::Same(Some(f64::from(self.default_interval)));
         let range = Self::interval_range();
@@ -618,21 +685,49 @@ impl TabStopsDialog {
         let edit = Field::new(words.default_stops.clone())
             .show(ui, |ui, _| length_field(unit, words.default_stops.clone(), points, range.clone()).show(ui))
             .inner;
+        if let Some(out) = &edit {
+            fields.push(FieldPass::of(ui.ctx(), NumberField::Default, out.response.id, &out.edit));
+        }
+        // Escape (`Cancel`) restores the interval from before the edit.
         for event in edit.into_iter().flat_map(|out| out.edit.events) {
-            if !matches!(event, EditEvent::Update { .. } | EditEvent::Commit { .. } | EditEvent::Set { .. }) {
-                continue;
-            }
-            if let Some(Some(points)) = event.value() {
+            if let Some(Some(points)) = event.landed() {
                 self.default_interval = *points as f32;
             }
         }
     }
 
+    /// The Tab stop position box: Enter there is Set, a stop at the typed position.
+    fn position_row(&mut self, ui: &mut Ui, words: &TabStopsWords, fields: &mut Vec<FieldPass>) {
+        // An empty box shows where Set would put a stop (the next free step), and follows it until a value is typed.
+        let next = self.next_step();
+        let points = Mixed::Same(self.typed_position.or(next).map(f64::from));
+        let range = self.position_range();
+        let range = f64::from(*range.start())..=f64::from(*range.end());
+        let unit = self.unit;
+        let Some(out) =
+            Field::new(words.position.clone()).show(ui, |ui, _| length_field(unit, words.position.clone(), points, range.clone()).show(ui)).inner
+        else {
+            return;
+        };
+        let pass = FieldPass::of(ui.ctx(), NumberField::Position, out.response.id, &out.edit);
+        // Only a committed edit replaces the suggestion, even if it has the same value.
+        for event in &out.edit.events {
+            if let EditEvent::Commit { after, .. } | EditEvent::Set { after, .. } = event {
+                self.typed_position = after.map(|points| points as f32);
+            }
+        }
+        if out.edit.submitted && self.keys.taken != Some(ui.ctx().cumulative_frame_nr()) && self.keys.owns(&pass) {
+            self.set();
+        }
+        fields.push(pass);
+    }
+
     /// The stops table: each row edits its stop in place (a position field, an alignment and a leader `Select`); a
     /// selection change moves the selected stop.
-    fn table(&mut self, ui: &mut Ui, words: &TabStopsWords, units: &Units) {
+    fn table(&mut self, ui: &mut Ui, words: &TabStopsWords, units: &Units, fields: &mut Vec<FieldPass>) {
         let mut columns = vec![
-            ColumnSpec::new(POSITION, words.position_column.clone(), ColumnWidth::Content),
+            // Wide enough for its header with no rows, and for the position field.
+            ColumnSpec::new(POSITION, words.position_column.clone(), ColumnWidth::Controls(4.0)),
             ColumnSpec::new(ALIGNMENT, words.alignment.clone(), ColumnWidth::fill(1.0)),
         ];
         if self.parts == TabStopsParts::All {
@@ -665,6 +760,8 @@ impl TabStopsDialog {
         let range = f64::from(*range.start())..=f64::from(*range.end());
         let edits: RefCell<Vec<(usize, CellEdit)>> = RefCell::new(Vec::new());
         let position_ids: RefCell<Vec<(usize, egui::Id)>> = RefCell::new(Vec::new());
+        let noted = RefCell::new(Vec::new());
+        let ctx = ui.ctx().clone();
         let out = Table::<usize>::new(words.title.clone(), columns.clone())
             .empty(words.no_stops.clone())
             .select(SelectMode::Single)
@@ -673,15 +770,17 @@ impl TabStopsDialog {
             .selection(Bind::given(selection))
             .show_items(ui, &Stops { stops: &stops, texts: &texts }, &mut |key, icx| {
                 let (at, stop) = (*key, stops[*key]);
-                let (edits, position_ids) = (&edits, &position_ids);
+                let (edits, position_ids, noted, ctx) = (&edits, &position_ids, &noted, &ctx);
                 let points = Mixed::Same(Some(f64::from(stop.position)));
-                let position = length_field(unit, words.position.clone(), points, range.clone());
+                // Named after its column: "Tab stop position:" is the box above the table.
+                let position = length_field(unit, words.position_column.clone(), points, range.clone());
                 let align = Select::new(words.alignment.clone(), Bind::given(stop.align), &aligns[at]);
                 let leader = Select::new(words.leader.clone(), Bind::given(stop.leader), &leaders);
                 let row = ListRow::new(texts[at].clone())
                     .cells(icx.cells())
                     .cell_field(POSITION, position, move |out| {
                         position_ids.borrow_mut().push((at, out.response.id));
+                        noted.borrow_mut().push(FieldPass::of(ctx, NumberField::Row, out.response.id, &out.edit));
                         edits.borrow_mut().extend(out.edit.events.into_iter().map(|event| (at, CellEdit::Position(event))));
                     })
                     .cell_field(ALIGNMENT, align, move |out| {
@@ -695,6 +794,7 @@ impl TabStopsDialog {
                     row
                 }
             });
+        fields.extend(noted.into_inner());
         if self.to_edit
             && let Some((_, id)) = position_ids.borrow().iter().find(|(at, _)| Some(*at) == self.selected)
         {
@@ -748,8 +848,10 @@ impl TabStopsDialog {
 
     fn buttons(&mut self, ui: &mut Ui, words: &TabStopsWords) {
         Row::new().show(ui, |ui, _| {
-            if clicked(&Button::new(words.set.clone()).enabled(self.stops.len() < MAX_STOPS).show(ui)) {
-                self.new_stop();
+            let set = Button::new(words.set.clone()).enabled(self.stops.len() < MAX_STOPS);
+            let set = if self.set_is_default() { set.variant(Variant::PRIMARY) } else { set };
+            if clicked(&set.show(ui)) {
+                self.set();
             }
             if clicked(&Button::new(words.clear.clone()).enabled(self.selected.is_some()).show(ui)) {
                 self.clear();
@@ -758,6 +860,86 @@ impl TabStopsDialog {
                 self.clear_all();
             }
         });
+    }
+}
+
+/// The page's number fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NumberField {
+    /// Default tab stops: Enter takes the interval.
+    Default,
+    /// Tab stop position: Enter is Set.
+    Position,
+    /// A stop row's position: Enter takes the position.
+    Row,
+}
+
+/// What one number field reported in a pass.
+struct FieldPass {
+    field: NumberField,
+    /// The component, which focus is on when it is on the field's text.
+    id: egui::Id,
+    /// It took an Enter or an Escape, which ended its edit.
+    ended: bool,
+    /// A value was typed in it.
+    typed: bool,
+    /// The pointer was pressed on it.
+    pressed: bool,
+}
+
+impl FieldPass {
+    fn of<T>(ctx: &egui::Context, field: NumberField, id: egui::Id, edit: &craft_ui::contract::EditResponse<T>) -> Self {
+        let typed = edit.events.iter().any(|event| matches!(event, EditEvent::Update { .. } | EditEvent::Set { .. }));
+        let rect = edit.response.rect;
+        let pressed = craft_ui::runtime::pointer::press_state(ctx).press.is_some_and(|press| rect.contains(press.origin));
+        FieldPass { field, id, ended: edit.submitted || edit.escaped, typed, pressed }
+    }
+}
+
+/// Which number field holds Enter and Escape: the focused one, from when the user moves focus into it (a click, Tab,
+/// Set moving into a new row), clicks it or types a value in it, until it takes Enter or Escape. After that the keys
+/// are OK's and Cancel's again, though focus stays in the field. Focus the dialog puts on its first field when it
+/// opens is not the user's ([`FocusOrigin::Open`]): Enter there is OK, as in Word.
+#[derive(Default)]
+struct FieldKeys {
+    /// The component focus was on at the end of the last pass, when it was a number field.
+    focused: Option<egui::Id>,
+    /// The field holding the keys.
+    active: Option<NumberField>,
+    /// The frame whose Enter or Escape ended a field edit.
+    taken: Option<u64>,
+}
+
+impl FieldKeys {
+    fn owns(&self, pass: &FieldPass) -> bool {
+        self.active == Some(pass.field) || pass.typed || pass.pressed
+    }
+
+    /// Follows focus and edits over a pass's `fields`.
+    fn follow(&mut self, ctx: &egui::Context, fields: &[FieldPass]) {
+        if fields.iter().any(|pass| pass.ended && self.owns(pass)) {
+            self.taken = Some(ctx.cumulative_frame_nr());
+            // The footer was configured before a same-pass edit could claim Enter.
+            keys::take_submit(ctx);
+        }
+        let focused = fields.iter().find(|pass| focus::has(ctx, pass.id));
+        match focused {
+            Some(pass) if Some(pass.id) != self.focused => {
+                let by_user = matches!(focus::arrival(ctx, pass.id), Some(FocusOrigin::Press | FocusOrigin::Request));
+                self.active = by_user.then_some(pass.field);
+            }
+            Some(_) => {}
+            None => self.active = None,
+        }
+        self.focused = focused.map(|pass| pass.id);
+        // A click into the field that already has focus (the one the dialog opened on) or typing there.
+        if let Some(pass) = focused.filter(|pass| pass.typed || pass.pressed) {
+            self.active = Some(pass.field);
+        }
+        // Enter or Escape in the focused field (a field Tab leaves ends its edit too, but the keys go with focus).
+        if focused.is_some_and(|pass| pass.ended) {
+            self.active = None;
+        }
     }
 }
 
