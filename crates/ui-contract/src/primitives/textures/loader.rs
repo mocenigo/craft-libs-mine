@@ -8,7 +8,7 @@ use crate::runtime::env::Env;
 use crate::runtime::replay;
 use craft_host::Jobs;
 use craft_host::queue::{Cancel, JobQueue, QueueOptions};
-use egui::{Color32, ColorImage, Context};
+use egui::{ColorImage, Context};
 use std::collections::HashMap;
 use std::fmt::Debug;
 use std::hash::Hash;
@@ -410,7 +410,7 @@ impl<K: TextureKey> TextureLoader<K> {
         while let Some((key, revision, result, guard)) = batch.next() {
             match result {
                 Ok(LoadedPicture::Image(image)) => {
-                    if !self.store.allow_upload(ctx, image.pixels().len() * size_of::<Color32>()) {
+                    if !self.store.allow_upload(ctx, std::mem::size_of_val(image.pixels())) {
                         deferred.push((key, revision, Ok(LoadedPicture::Image(image)), guard));
                         deferred.extend(batch);
                         repaint::request(ctx);
