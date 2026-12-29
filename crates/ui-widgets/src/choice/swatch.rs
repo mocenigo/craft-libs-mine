@@ -291,8 +291,8 @@ impl SwatchImage {
     pub fn new(pixels: ColorImage) -> Self {
         use std::hash::{Hash as _, Hasher as _};
         let mut hasher = std::hash::DefaultHasher::new();
-        pixels.size.hash(&mut hasher);
-        pixels.pixels.hash(&mut hasher);
+        pixels.resolution().hash(&mut hasher);
+        pixels.pixels().hash(&mut hasher);
         SwatchImage { key: hasher.finish(), pixels: Arc::new(pixels) }
     }
 
@@ -310,7 +310,7 @@ impl PartialEq for SwatchImage {
 
 impl std::fmt::Debug for SwatchImage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SwatchImage").field("key", &self.key).field("size", &self.pixels.size).finish()
+        f.debug_struct("SwatchImage").field("key", &self.key).field("size", &self.pixels.resolution()).finish()
     }
 }
 
@@ -1437,7 +1437,7 @@ impl Face<'_> {
             SwatchFill::Image(image) => {
                 self.color_well(painter, well, Some(CLEAR));
                 let texture = TextureCache::texture(painter.painter.ctx(), SwatchImageKey(image.key), || image.pixels().clone());
-                let uv = cover_uv(image.pixels().size, well.size());
+                let uv = cover_uv(image.pixels().resolution(), well.size());
                 match self.shape {
                     SwatchShape::Hexagon => {
                         let corners = hexagon(well);

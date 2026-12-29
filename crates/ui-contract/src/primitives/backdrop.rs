@@ -195,6 +195,21 @@ fn valid_rect(rect: Rect) -> bool {
 }
 
 fn valid_image(image: &ColorImage, limit: usize) -> bool {
-    let [w, h] = image.resolution();
-    w > 0 && h > 0 && w.checked_mul(h).is_some_and(|n| n <= limit && n == image.pixels().len())
+    valid_image_parts(image.resolution(), image.pixels().len(), limit)
+}
+
+fn valid_image_parts(resolution: [usize; 2], pixel_len: usize, limit: usize) -> bool {
+    let [w, h] = resolution;
+    w > 0 && h > 0 && w.checked_mul(h).is_some_and(|n| n <= limit && n == pixel_len)
+}
+
+#[cfg(test)]
+#[test]
+fn image_validation_rejects_overflow_mismatched_and_excessive_images() {
+    assert!(!valid_image_parts([usize::MAX, 2], 0, MAX_SOURCE_PIXELS));
+    let overflow_side = usize::MAX / 2 + 1;
+    assert!(!valid_image_parts([overflow_side, overflow_side], 0, MAX_SOURCE_PIXELS));
+    assert!(!valid_image_parts([2, 2], 3, MAX_SOURCE_PIXELS));
+    assert!(!valid_image_parts([MAX_SIDE, MAX_SIDE], MAX_SIDE * MAX_SIDE, MAX_TEXELS));
+    assert!(valid_image_parts([2, 2], 4, MAX_SOURCE_PIXELS));
 }

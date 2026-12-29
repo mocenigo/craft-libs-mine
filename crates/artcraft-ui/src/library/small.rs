@@ -23,7 +23,7 @@ pub enum SmallPicture {
 impl fmt::Debug for SmallPicture {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SmallPicture::Ready(texture) => f.debug_tuple("Ready").field(&texture.size()).finish(),
+            SmallPicture::Ready(texture) => f.debug_tuple("Ready").field(&texture.resolution()).finish(),
             SmallPicture::Failed => f.write_str("Failed"),
         }
     }

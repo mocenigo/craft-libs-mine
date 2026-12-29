@@ -32,7 +32,7 @@ fn block() -> HoverMask {
 }
 
 fn alpha(image: &ColorImage, x: usize, y: usize) -> u8 {
-    image.pixels[y * image.size[0] + x].a()
+    image.pixels()[y * image.resolution()[0] + x].a()
 }
 
 /// The look of a mask over the block: `opacity` and `edge` as a host would pass them.
@@ -97,7 +97,7 @@ fn a_width_under_one_texel_still_gets_that_texel_and_an_empty_mask_nothing() {
     assert_eq!(edged(&thin), edged(&one), "the grid's own texel is the narrowest band");
     let empty = HoverMask::sampled(&mut Serials::default(), Rect::new(0.0, 0.0, 6.0, 6.0), |_, _| 0.0);
     let image = tint(&empty, ink(), &MaskLook::of(&empty, Some(1.0), Some(30.0)));
-    assert!(image.pixels.iter().all(|p| p.a() == 0), "an object with no coverage draws nothing");
+    assert!(image.pixels().iter().all(|p| p.a() == 0), "an object with no coverage draws nothing");
 }
 
 #[trial]

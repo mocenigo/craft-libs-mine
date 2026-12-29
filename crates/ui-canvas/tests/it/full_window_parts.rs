@@ -37,7 +37,7 @@ pub(crate) mod canvas_navigation {
         }
 
         fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-            out.pixels.fill(Color32::from_rgb(0x80, 0x80, 0x80));
+            out.pixels_mut().fill(Color32::from_rgb(0x80, 0x80, 0x80));
         }
     }
 
@@ -139,7 +139,7 @@ pub(crate) mod momentary {
         }
 
         fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-            out.pixels.fill(Color32::from_rgb(0x80, 0x80, 0x80));
+            out.pixels_mut().fill(Color32::from_rgb(0x80, 0x80, 0x80));
         }
     }
 
@@ -301,7 +301,7 @@ pub(crate) mod escape {
         }
 
         fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-            out.pixels.fill(Color32::from_rgb(0x80, 0x80, 0x80));
+            out.pixels_mut().fill(Color32::from_rgb(0x80, 0x80, 0x80));
         }
     }
 
@@ -504,7 +504,7 @@ pub(crate) mod mapped_overlay {
         }
 
         fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-            out.pixels.fill(Color32::from_rgb(0xff, 0xff, 0xff));
+            out.pixels_mut().fill(Color32::from_rgb(0xff, 0xff, 0xff));
         }
     }
 

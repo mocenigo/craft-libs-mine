@@ -84,7 +84,7 @@ impl RasterSource for Tinted<'_> {
         self.source.read(region, factor, out);
         let times = |a: u8, b: u8| ((u16::from(a) * u16::from(b) + 127) / 255) as u8;
         let tint = self.tint;
-        for texel in &mut out.pixels {
+        for texel in out.pixels_mut() {
             *texel = Color32::from_rgba_premultiplied(
                 times(texel.r(), tint.r()),
                 times(texel.g(), tint.g()),

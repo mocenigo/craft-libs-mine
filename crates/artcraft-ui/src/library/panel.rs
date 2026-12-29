@@ -566,7 +566,7 @@ fn tile<'t>(words: &LibraryWords, picture: &LibraryPicture, name: String, small:
 
 /// The part of `texture` that is its middle square.
 fn middle_square(texture: &TextureHandle) -> Rect {
-    let size = texture.size_vec2();
+    let size = texture.resolution_vec2();
     let side = size.min_elem();
     if side <= 0.0 {
         return Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));

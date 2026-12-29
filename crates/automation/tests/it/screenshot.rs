@@ -310,7 +310,7 @@ fn out_of_order_completions_keep_their_tokens() {
     first.complete(filled([800, 600], Color32::BLUE));
     let mut finished = captures.drain(now, None);
     finished.sort_by_key(|f| f.token);
-    let colors: Vec<_> = finished.iter().map(|f| (f.token, f.result.as_ref().expect("captured").pixels[0])).collect();
+    let colors: Vec<_> = finished.iter().map(|f| (f.token, f.result.as_ref().expect("captured").pixels()[0])).collect();
     assert_eq!(colors, [(11, Color32::BLUE), (12, Color32::RED)]);
 }
 
@@ -472,7 +472,7 @@ fn a_region_is_cropped_at_the_image_scale_and_one_outside_the_window_is_refused(
     control.captures.admit(inside, now).map_err(|(_, e)| e).expect("inside the window");
     assert_eq!(control.captures.reserved_bytes(), 200 * 100 * 4, "the whole window is reserved");
     let mut picture = ColorImage::filled([200, 100], Color32::BLUE);
-    picture.pixels[10 * 200 + 20] = Color32::RED;
+    picture.pixels_mut()[10 * 200 + 20] = Color32::RED;
     issue_one(&mut control.captures, &ctx, now).complete(Arc::new(picture));
     let finished = control.captures.drain(now, None);
     let mut written = Vec::new();
@@ -594,7 +594,7 @@ fn a_screenshot_names_its_window_and_fails_once_it_closes() {
     captures.note_windows(&host, None);
     let finished = captures.drain(now, None);
     assert_eq!(finished.len(), 1);
-    assert_eq!(finished[0].result.as_ref().map(|image| image.size), Ok([400, 300]));
+    assert_eq!(finished[0].result.as_ref().map(|image| image.resolution()), Ok([400, 300]));
     assert!(rx.try_recv().is_err(), "the caller replies from the Finished");
 
     admit_for(&mut captures, 82, child(), None, now).expect("admitted while the child is open");

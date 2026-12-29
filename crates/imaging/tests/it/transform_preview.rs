@@ -256,17 +256,17 @@ fn a_monitor_conversion_changes_only_the_shown_upload() {
     let uploaded = |id: egui::TextureId| {
         let mut delta = ctx.tex_manager().write().take_delta();
         let texel = delta.set.get(&id).and_then(|sets| sets.first()).map(|set| match &set.image {
-            egui::ImageData::Color(image) => image.pixels[0],
+            egui::ImageData::Color(image) => image.pixels()[0],
         });
         delta.clear();
         texel
     };
     let (plain, _) = textures.pick(&ctx, TextureChoice::new(0, false), None).expect("uploaded");
-    assert_eq!(uploaded(plain), Some(raw.pixels[0]), "without a conversion the document's texels go up");
-    let green = PreviewDisplay::new(7, |image| ColorImage::new(image.size, vec![Color32::GREEN; image.pixels.len()]));
+    assert_eq!(uploaded(plain), Some(raw.pixels()[0]), "without a conversion the document's texels go up");
+    let green = PreviewDisplay::new(7, |image| ColorImage::new(image.resolution(), vec![Color32::GREEN; image.pixels().len()]));
     let (shown, _) = textures.pick(&ctx, TextureChoice::new(0, false), Some(&green)).expect("uploaded");
     assert_eq!(uploaded(shown), Some(Color32::GREEN), "the monitor's texels go up");
-    assert_eq!(textures.level_image(0).expect("level 0").0.pixels, raw.pixels, "the stored level stays the document's");
+    assert_eq!(textures.level_image(0).expect("level 0").0.pixels(), raw.pixels(), "the stored level stays the document's");
 }
 
 // A warp that stretches a cell far gets more samples across it than a plain one: the stretch decides the sampling. A
@@ -619,7 +619,7 @@ fn a_new_preview_under_the_same_name_shows_its_own_pixels() {
     let uploaded = |id: egui::TextureId| {
         let mut delta = ctx.tex_manager().write().take_delta();
         let texel = delta.set.get(&id).and_then(|sets| sets.first()).map(|set| match &set.image {
-            egui::ImageData::Color(image) => image.pixels[0],
+            egui::ImageData::Color(image) => image.pixels()[0],
         });
         delta.clear();
         texel

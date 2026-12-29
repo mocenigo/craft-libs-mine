@@ -53,7 +53,7 @@ impl RasterSource for Grey {
     }
 
     fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-        out.pixels.fill(Color32::from_gray(GREY));
+        out.pixels_mut().fill(Color32::from_gray(GREY));
     }
 }
 
@@ -282,7 +282,7 @@ fn fill_overlay_tints_the_sampling_area_or_the_excluded_area() {
         let overlay = FillOverlay::new(&sampling, Some(&fill_area), document).excluded(excluded);
         let mut out = ColorImage::filled([6, 1], Color32::from_white_alpha(0));
         overlay.read(PixelRect::of_size(document), 1, &mut out);
-        out.pixels.iter().map(|pixel| pixel.a() > 0).collect()
+        out.pixels().iter().map(|pixel| pixel.a() > 0).collect()
     };
     // Sampling Area: the sampled cells the fill area does not cover; nothing outside the plane.
     assert_eq!(tinted(false), [true, false, false, true, false, false]);

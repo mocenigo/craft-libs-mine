@@ -479,12 +479,12 @@ impl RasterSource for Wide {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let [width, height] = out.size;
+        let [width, height] = out.resolution();
         for row in 0..height {
             for column in 0..width {
                 let x = region.x0 + (column as u32 * factor) as i32;
                 let y = region.y0 + (row as u32 * factor) as i32;
-                out.pixels[row * width + column] = Color32::from_rgb((x / 16) as u8, (y / 16) as u8, ((x + y) / 32) as u8);
+                out.pixels_mut()[row * width + column] = Color32::from_rgb((x / 16) as u8, (y / 16) as u8, ((x + y) / 32) as u8);
             }
         }
     }

@@ -102,30 +102,30 @@ impl RasterSource for ReadLayer<'_> {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        if !self.cached || out.pixels.len() > MAX_SAMPLES {
+        if !self.cached || out.pixels().len() > MAX_SAMPLES {
             self.source.read(region, factor, out);
             return;
         }
 
-        let sampling = Sampling { region, factor, size: out.size };
+        let sampling = Sampling { region, factor, size: out.resolution() };
         let whole = region == PixelRect::of_size(self.size());
         let mut samples = self.samples.borrow_mut();
         let kept = if whole { &samples.whole } else { &samples.detail };
-        if let Some(kept) = kept.as_ref().filter(|kept| kept.sampling == sampling && kept.pixels.len() == out.pixels.len()) {
-            out.pixels.copy_from_slice(&kept.pixels);
+        if let Some(kept) = kept.as_ref().filter(|kept| kept.sampling == sampling && kept.pixels.len() == out.pixels().len()) {
+            out.pixels_mut().copy_from_slice(&kept.pixels);
             return;
         }
         self.source.read(region, factor, out);
 
-        let Some(room) = MAX_SAMPLES.checked_sub(out.pixels.len()) else { return };
+        let Some(room) = MAX_SAMPLES.checked_sub(out.pixels().len()) else { return };
         // Keep the whole-picture read when the detail cannot fit alongside it.
         if whole {
             if samples.detail.as_ref().is_some_and(|detail| detail.pixels.len() > room) {
                 samples.detail = None;
             }
-            samples.whole = Some(ReadRegion { sampling, pixels: Arc::from(out.pixels.as_slice()) });
+            samples.whole = Some(ReadRegion { sampling, pixels: Arc::from(out.pixels()) });
         } else if samples.whole.as_ref().is_none_or(|whole| whole.pixels.len() <= room) {
-            samples.detail = Some(ReadRegion { sampling, pixels: Arc::from(out.pixels.as_slice()) });
+            samples.detail = Some(ReadRegion { sampling, pixels: Arc::from(out.pixels()) });
         }
     }
 }

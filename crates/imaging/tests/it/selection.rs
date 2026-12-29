@@ -160,8 +160,8 @@ impl RasterSource for Paper {
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
         assert!(region.x1 <= PAPER[0] as i32 && region.y1 <= PAPER[1] as i32, "the backdrop is read inside its size");
-        let width = out.size[0].max(1);
-        for (i, pixel) in out.pixels.iter_mut().enumerate() {
+        let width = out.resolution()[0].max(1);
+        for (i, pixel) in out.pixels_mut().iter_mut().enumerate() {
             let x = i64::from(region.x0) + (i % width) as i64 * i64::from(factor);
             let [r, g, b, _] = if x >= i64::from(PAPER[0] / 2) { RED } else { Color32::WHITE }.to_array();
             *pixel = Color32::from_rgba_unmultiplied(r, g, b, self.0);
@@ -215,7 +215,7 @@ fn preview_texels(paper: Option<Paper>, reduction: u32) -> Vec<[u8; 4]> {
     let size = PAPER.map(|side| (side.div_ceil(reduction) * reduction) as usize);
     let texels = paint.textures_delta.set.values().flatten().find_map(|delta| {
         let egui::ImageData::Color(image) = &delta.image;
-        (delta.pos.is_none() && image.size == size).then(|| image.pixels.iter().map(Color32::to_array).collect::<Vec<_>>())
+        (delta.pos.is_none() && image.resolution() == size).then(|| image.pixels().iter().map(Color32::to_array).collect::<Vec<_>>())
     });
     paint.drop_without_applying_deltas();
     texels.expect("the preview uploads one texel per document pixel")

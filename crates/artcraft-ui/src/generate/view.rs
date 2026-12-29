@@ -197,13 +197,13 @@ impl Thumbnail {
     }
 
     pub(crate) fn size(&self) -> Vec2 {
-        self.0.size_vec2()
+        self.0.resolution_vec2()
     }
 }
 
 impl std::fmt::Debug for Thumbnail {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("Thumbnail").field(&self.0.size()).finish()
+        f.debug_tuple("Thumbnail").field(&self.0.resolution()).finish()
     }
 }
 

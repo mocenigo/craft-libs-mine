@@ -204,14 +204,14 @@ impl RasterSource for LayerFill<'_> {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let [width, height] = out.size;
+        let [width, height] = out.resolution();
         let bounds = self.layer.bounds;
         for row in 0..height {
             for column in 0..width {
                 let x = region.x0 + (column as u32 * factor) as i32;
                 let y = region.y0 + (row as u32 * factor) as i32;
                 let inside = (bounds.x0..bounds.x1).contains(&x) && (bounds.y0..bounds.y1).contains(&y);
-                out.pixels[row * width + column] = if inside { self.layer.color } else { Color32::TRANSPARENT };
+                out.pixels_mut()[row * width + column] = if inside { self.layer.color } else { Color32::TRANSPARENT };
             }
         }
     }

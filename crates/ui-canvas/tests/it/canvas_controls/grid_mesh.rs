@@ -16,8 +16,8 @@ fn pixel_dash_tile_uploads_nearest_repeat_and_reuses_its_texture() {
     let first = ctx.run_ui(egui::RawInput::default(), |_| id = dash_texture(&ctx));
     let tile = first.textures_delta.set.get(&id).and_then(|deltas| deltas.last()).expect("a dash tile upload");
     let egui::ImageData::Color(image) = &tile.image;
-    assert_eq!(image.size, [2, 1]);
-    assert_eq!(image.pixels, [Color32::WHITE, Color32::TRANSPARENT]);
+    assert_eq!(image.resolution(), [2, 1]);
+    assert_eq!(image.pixels(), [Color32::WHITE, Color32::TRANSPARENT]);
     assert_eq!(tile.options.magnification, TextureFilter::Nearest);
     assert_eq!(tile.options.minification, TextureFilter::Nearest);
     assert_eq!(tile.options.wrap_mode, TextureWrapMode::Repeat);

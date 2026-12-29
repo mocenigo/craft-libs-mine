@@ -106,7 +106,7 @@ impl RasterSource for LayeredImage<'_> {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        out.pixels.fill(Color32::TRANSPARENT);
+        out.pixels_mut().fill(Color32::TRANSPARENT);
         let backdrop_fits = self.backdrop.size() == self.image.size();
         let layers = [
             self.layering.behind.filter(|_| backdrop_fits).map(|opacity| (self.backdrop, opacity)),
@@ -118,20 +118,21 @@ impl RasterSource for LayeredImage<'_> {
 
         // Over transparent black, a faded input is the result. Read it into the output and
         // allocate a temporary layer only if there is another input to blend over it.
-        let source_size = out.source_size;
+        let source_size = out.source_size();
         bottom.read(region, factor, out);
-        out.source_size = source_size;
+        // `with_source_size` consumes the image, so move `out` out and back instead of cloning it.
+        *out = std::mem::take(out).with_source_size(source_size);
         if opacity != OPAQUE {
-            for texel in &mut out.pixels {
+            for texel in out.pixels_mut() {
                 *texel = faded(*texel, opacity);
             }
         }
         let mut layer = None;
         for (source, opacity) in layers {
-            let layer = layer.get_or_insert_with(|| ColorImage::filled(out.size, Color32::TRANSPARENT));
-            layer.pixels.fill(Color32::TRANSPARENT);
+            let layer = layer.get_or_insert_with(|| ColorImage::filled(out.resolution(), Color32::TRANSPARENT));
+            layer.pixels_mut().fill(Color32::TRANSPARENT);
             source.read(region, factor, layer);
-            for (below, above) in out.pixels.iter_mut().zip(&layer.pixels) {
+            for (below, above) in out.pixels_mut().iter_mut().zip(layer.pixels()) {
                 *below = over(*below, if opacity == OPAQUE { *above } else { faded(*above, opacity) });
             }
         }
@@ -160,7 +161,7 @@ impl RasterSource for MaskAtTexel<'_> {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        out.pixels.fill(Color32::TRANSPARENT);
+        out.pixels_mut().fill(Color32::TRANSPARENT);
         let texel = i32::try_from(self.texel.max(1)).unwrap_or(1);
         let mask = PixelRect::of_size(self.mask.size());
         let wanted = PixelRect::new(
@@ -175,14 +176,14 @@ impl RasterSource for MaskAtTexel<'_> {
         }
         let mut reduced = ColorImage::filled([wanted.width() as usize, wanted.height() as usize], Color32::TRANSPARENT);
         self.mask.read(wanted, 1, &mut reduced);
-        let [width, height] = out.size;
+        let [width, height] = out.resolution();
         let step = i32::try_from(factor.max(1)).unwrap_or(1);
         for row in 0..height {
             let y = (region.y0 + row as i32 * step).div_euclid(texel) - wanted.y0;
             for column in 0..width {
                 let x = (region.x0 + column as i32 * step).div_euclid(texel) - wanted.x0;
                 if (0..wanted.width()).contains(&x) && (0..wanted.height()).contains(&y) {
-                    out.pixels[row * width + column] = reduced.pixels[y as usize * reduced.size[0] + x as usize];
+                    out.pixels_mut()[row * width + column] = reduced.pixels()[y as usize * reduced.resolution()[0] + x as usize];
                 }
             }
         }

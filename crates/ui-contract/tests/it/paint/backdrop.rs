@@ -20,10 +20,10 @@ fn transparent_capture_composites_over_paper_and_missing_capture_uses_fallback()
     assert!(thumbnail.is_some());
     let layers = [BackdropLayer::new(area(), thumbnail.as_ref(), Color32::BLUE)];
     let image = compose(area(), &layers, Color32::GREEN);
-    assert!(image.as_ref().is_some_and(|image| image.pixels.iter().all(|p| *p == Color32::RED)));
+    assert!(image.as_ref().is_some_and(|image| image.pixels().iter().all(|p| *p == Color32::RED)));
     let layers = [BackdropLayer::new(area(), None, Color32::BLUE)];
     let image = compose(area(), &layers, Color32::GREEN);
-    assert!(image.as_ref().is_some_and(|image| image.pixels.iter().all(|p| *p == Color32::BLUE)));
+    assert!(image.as_ref().is_some_and(|image| image.pixels().iter().all(|p| *p == Color32::BLUE)));
 }
 
 #[trial]
@@ -32,19 +32,21 @@ fn downsampling_and_softening_mix_neighbours_without_changing_opaque_output() {
     let thumbnail = Thumbnail::from_image(&image, 1, Color32::WHITE);
     let layers = [BackdropLayer::new(area(), thumbnail.as_ref(), Color32::RED)];
     let image = compose(area(), &layers, Color32::GREEN);
-    assert!(image.as_ref().is_some_and(|image| image.pixels.iter().all(|p| p.a() == 255 && p.r() > 0 && p.r() < 255)));
+    assert!(image.as_ref().is_some_and(|image| image.pixels().iter().all(|p| p.a() == 255 && p.r() > 0 && p.r() < 255)));
 }
 
 #[trial]
 fn malformed_dimensions_empty_images_and_large_allocations_are_bounded() {
-    let malformed = ColorImage { size: [usize::MAX, 2], pixels: vec![], source_size: egui::Vec2::ZERO };
+    // Safe ColorImage construction excludes the old overflowing, length-mismatched literal;
+    // backdrop's unit test pins that raw predicate directly.
+    let malformed = ColorImage::new([usize::MAX, 0], vec![]);
     assert!(Thumbnail::from_image(&malformed, usize::MAX, Color32::WHITE).is_none());
     assert!(Thumbnail::from_image(&ColorImage::new([0, 0], vec![]), 0, Color32::WHITE).is_none());
     assert!(compose(Rect::NAN, &[], Color32::WHITE).is_none());
     assert!(compose(Rect::NOTHING, &[], Color32::WHITE).is_none());
     let large = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1_000_000.0, 1_000_000.0));
     let image = compose(large, &[], Color32::WHITE);
-    assert!(image.as_ref().is_some_and(|image| image.pixels.len() <= MAX_TEXELS && image.size.iter().all(|&side| side <= MAX_SIDE)));
+    assert!(image.as_ref().is_some_and(|image| image.pixels().len() <= MAX_TEXELS && image.resolution().iter().all(|&side| side <= MAX_SIDE)));
 }
 
 #[trial]

@@ -611,7 +611,7 @@ fn sample_release(images: &[Snapshot], release: Release, os: Os) -> Result<Optio
 
 /// The colour of `image` under `at` (points of the viewport), converted with `back` when the monitor is not sRGB.
 fn sample_frame(image: &egui::ColorImage, pixels_per_point: f32, at: Pos2, back: Option<&Transform>) -> Option<Srgba> {
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     // A point left of or above the frame, or not a number, would cast to pixel 0; it is outside.
     if !(at.x >= 0.0 && at.y >= 0.0) {
         return None;
@@ -620,7 +620,7 @@ fn sample_frame(image: &egui::ColorImage, pixels_per_point: f32, at: Pos2, back:
     if x >= w || y >= h {
         return None;
     }
-    let c = image.pixels.get(y * w + x)?;
+    let c = image.pixels().get(y * w + x)?;
     let mut rgb = [c.r(), c.g(), c.b()].map(|v| f32::from(v) / 255.0);
     if let Some(back) = back {
         back.apply(&mut rgb, 3).ok()?;
@@ -639,7 +639,7 @@ pub(crate) mod tests {
     fn the_pixel_under_a_point_is_sampled_at_the_display_scale() {
         let marked = Color32::from_rgb(10, 20, 30);
         let mut image = egui::ColorImage::filled([4, 2], Color32::BLACK);
-        image.pixels[4 + 3] = marked;
+        image.pixels_mut()[4 + 3] = marked;
         let at = Pos2::new(1.6, 0.6);
         let scaled = sample_frame(&image, 2.0, at, None).expect("a point inside the frame");
         assert_eq!(scaled, Srgba::from_rgb_array([10.0, 20.0, 30.0].map(|v: f32| v / 255.0)), "pixel (3, 1) at scale 2");

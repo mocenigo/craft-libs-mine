@@ -2629,7 +2629,7 @@ impl RasterSource for Flat {
     }
 
     fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-        out.pixels.fill(Color32::from_rgb(0x80, 0x80, 0x80));
+        out.pixels_mut().fill(Color32::from_rgb(0x80, 0x80, 0x80));
     }
 }
 

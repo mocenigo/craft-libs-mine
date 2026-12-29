@@ -100,7 +100,7 @@ impl RasterSource for StoryDocument {
     }
 
     fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-        out.pixels.fill(Color32::TRANSPARENT);
+        out.pixels_mut().fill(Color32::TRANSPARENT);
     }
 }
 
@@ -111,9 +111,9 @@ const GROUND_DARK: Color32 = Color32::from_rgb(204, 204, 204);
 /// Calls `paint` with the document point at the centre of each texel of `out`, which holds `region` at one texel per
 /// `factor` pixels, and the texel.
 fn each_pixel(region: PixelRect, factor: u32, out: &mut ColorImage, mut paint: impl FnMut(Point, &mut Color32)) {
-    let width = out.size[0];
+    let width = out.resolution()[0];
     let step = f64::from(factor);
-    for (index, pixel) in out.pixels.iter_mut().enumerate() {
+    for (index, pixel) in out.pixels_mut().iter_mut().enumerate() {
         let (column, row) = ((index % width) as f64, (index / width) as f64);
         paint(Point::new(f64::from(region.x0) + (column + 0.5) * step, f64::from(region.y0) + (row + 0.5) * step), pixel);
     }

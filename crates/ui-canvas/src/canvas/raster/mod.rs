@@ -647,7 +647,7 @@ fn blit(dst: &mut ColorImage, at: [usize; 2], src: &ColorImage, from: [usize; 2]
     for row in 0..height {
         let d = (at[1] + row) * dst_width + at[0];
         let s = (from[1] + row) * src_width + from[0];
-        dst.pixels[d..d + width].copy_from_slice(&src.pixels[s..s + width]);
+        dst.pixels_mut()[d..d + width].copy_from_slice(&src.pixels()[s..s + width]);
     }
 }
 

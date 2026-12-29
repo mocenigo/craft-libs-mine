@@ -696,7 +696,7 @@ fn check_image(image: &ColorImage, geometry: &CaptureGeometry) -> Result<(), Str
     let Some([w, h]) = geometry.expected_pixels() else {
         return Err("the captured geometry has no valid pixel size".into());
     };
-    let [iw, ih] = image.size;
+    let [iw, ih] = image.resolution();
     if iw == 0 || ih == 0 {
         return Err("the image has a zero side".into());
     }
@@ -898,7 +898,7 @@ pub fn screenshot_reply(
     form: ScreenshotForm,
     write: &mut PngWriter<'_>,
 ) -> ControlResponse {
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     let crop = match region {
         None => Some([0, 0, w, h]),
         Some(region) => crop_pixels(region, &geometry, [w, h]),
@@ -915,7 +915,7 @@ pub fn screenshot_reply(
     };
     let mut rgba = Vec::with_capacity(bytes);
     for y in y0..y1 {
-        let row = y.checked_mul(w).and_then(|start| image.pixels.get(start + x0..start + x1));
+        let row = y.checked_mul(w).and_then(|start| image.pixels().get(start + x0..start + x1));
         let Some(row) = row else {
             return serde_json::json!({"ok": false, "error": format!("screenshot {token} failed: the image has fewer pixels than its size")});
         };

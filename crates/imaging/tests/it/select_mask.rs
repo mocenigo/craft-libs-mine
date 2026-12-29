@@ -55,7 +55,7 @@ impl RasterSource for Solid {
     }
 
     fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-        out.pixels.fill(Color32::from_rgb(40, 120, 200));
+        out.pixels_mut().fill(Color32::from_rgb(40, 120, 200));
     }
 }
 

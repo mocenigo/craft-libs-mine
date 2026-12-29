@@ -53,13 +53,13 @@ impl RasterSource for FreezeMask {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let [columns, rows] = out.size;
+        let [columns, rows] = out.resolution();
         let (factor, texel) = (f64::from(factor.max(1)), f64::from(MASK_TEXEL));
         for row in 0..rows {
             let y = (f64::from(region.y0) + (row as f64 + 0.5) * factor) * texel;
             for column in 0..columns {
                 let x = (f64::from(region.x0) + (column as f64 + 0.5) * factor) * texel;
-                out.pixels[row * columns + column] = Color32::from_white_alpha((self.0.subject(x, y) * 255.0).round() as u8);
+                out.pixels_mut()[row * columns + column] = Color32::from_white_alpha((self.0.subject(x, y) * 255.0).round() as u8);
             }
         }
     }
@@ -83,7 +83,7 @@ impl RasterSource for GreyBackdrop {
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
         self.0.read(region, factor, out);
-        for pixel in &mut out.pixels {
+        for pixel in out.pixels_mut() {
             let [r, g, b, a] = pixel.to_array();
             let grey = ((u32::from(r) * 30 + u32::from(g) * 59 + u32::from(b) * 11) / 100) as u8;
             *pixel = Color32::from_rgba_unmultiplied(grey, grey, grey, a);

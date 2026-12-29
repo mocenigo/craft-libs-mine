@@ -83,12 +83,12 @@ impl RasterSource for Composite {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let [columns, rows] = out.size;
+        let [columns, rows] = out.resolution();
         let factor = f64::from(factor.max(1));
         for row in 0..rows {
             let y = f64::from(region.y0) + (row as f64 + 0.5) * factor;
             for column in 0..columns {
-                out.pixels[row * columns + column] = self.at(f64::from(region.x0) + (column as f64 + 0.5) * factor, y);
+                out.pixels_mut()[row * columns + column] = self.at(f64::from(region.x0) + (column as f64 + 0.5) * factor, y);
             }
         }
     }

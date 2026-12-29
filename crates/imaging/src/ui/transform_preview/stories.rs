@@ -137,7 +137,7 @@ fn tint(image: &mut ColorImage, level: usize) {
     }
     let tint = TINTS[(level - 1) % TINTS.len()];
     let mix = |c: u8, t: u8| ((u16::from(c) * 3 + u16::from(t) * 2) / 5) as u8;
-    for pixel in &mut image.pixels {
+    for pixel in image.pixels_mut() {
         let [r, g, b, a] = pixel.to_array();
         *pixel = Color32::from_rgba_premultiplied(mix(r, tint[0]), mix(g, tint[1]), mix(b, tint[2]), a);
     }
@@ -322,7 +322,7 @@ impl StyledSource for Shadow {
             content.texels.get(index).copied().unwrap_or([0.0; 4])
         };
         let mut out = ColorImage::filled([w, h], Color32::TRANSPARENT);
-        for (row, line) in out.pixels.chunks_mut(w.max(1)).enumerate() {
+        for (row, line) in out.pixels_mut().chunks_mut(w.max(1)).enumerate() {
             let y = shown.y0 + row as i32;
             for (column, pixel) in line.iter_mut().enumerate() {
                 let x = shown.x0 + column as i32;

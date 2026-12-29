@@ -45,7 +45,7 @@ impl RasterSource for Solid {
     }
 
     fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
-        out.pixels.fill(self.colour);
+        out.pixels_mut().fill(self.colour);
     }
 }
 
@@ -448,7 +448,7 @@ fn layering_read(picture: Color32, backdrop: Color32, layering: BackdropLayering
     let layered = LayeredImage::new(&image, &under, layering);
     let mut out = ColorImage::filled([4, 4], Color32::TRANSPARENT);
     layered.read(PixelRect::new(0, 0, 4, 4), 1, &mut out);
-    out.pixels[0]
+    out.pixels()[0]
 }
 
 /// Below 100 the picture is more transparent, never brighter. A premultiplied texel keeps its
@@ -495,7 +495,7 @@ fn liquify_backdrop_opacity_endpoints_skip_invisible_inputs() {
 
         fn read(&self, _: PixelRect, _: u32, out: &mut ColorImage) {
             self.reads.set(self.reads.get() + 1);
-            out.pixels.fill(self.colour);
+            out.pixels_mut().fill(self.colour);
         }
     }
 
@@ -512,7 +512,7 @@ fn liquify_backdrop_opacity_endpoints_skip_invisible_inputs() {
         let layer = LayeredImage::new(&picture, &backdrop, BackdropLayering::of(true, mode, opacity));
         let mut out = ColorImage::filled([4, 4], Color32::WHITE);
         layer.read(PixelRect::new(0, 0, 4, 4), 1, &mut out);
-        assert!(out.pixels.iter().all(|pixel| *pixel == visible.colour), "{mode:?} at {opacity}");
+        assert!(out.pixels().iter().all(|pixel| *pixel == visible.colour), "{mode:?} at {opacity}");
         assert_eq!(visible.reads.get(), read_before + 1);
         assert_eq!(hidden.reads.get(), hidden_before, "{mode:?} at {opacity}");
     }
@@ -590,12 +590,12 @@ fn liquify_opacity_changes_use_the_same_source_pixels_until_the_host_replaces_th
             layering_read(source.picture.solid.colour, source.backdrop.solid.colour, BackdropLayering::of(true, BackdropMode::Blend, opacity));
         let size = DOCUMENT.map(|side| side as usize);
         let picture = painted.textures_delta.set.values().flatten().find_map(|delta| match &delta.image {
-            egui::ImageData::Color(image) if image.size == size => Some(Arc::clone(image)),
+            egui::ImageData::Color(image) if image.resolution() == size => Some(Arc::clone(image)),
             _ => None,
         });
         painted.textures_delta.clear();
         let picture = picture.expect("the canvas updated the picture texture");
-        assert!(picture.pixels.iter().all(|pixel| *pixel == expected), "the canvas showed the expected composite");
+        assert!(picture.pixels().iter().all(|pixel| *pixel == expected), "the canvas showed the expected composite");
     };
 
     let initially = counts(&first);

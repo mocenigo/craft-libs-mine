@@ -53,7 +53,7 @@ impl RasterSource for ResizedRaster<'_> {
         if width == 0 {
             return;
         }
-        for (y, row) in out.pixels.chunks_mut(width).enumerate() {
+        for (y, row) in out.pixels_mut().chunks_mut(width).enumerate() {
             let y = i64::from(region.y0) + y as i64 * factor;
             for (x, pixel) in row.iter_mut().enumerate() {
                 let x = i64::from(region.x0) + x as i64 * factor;

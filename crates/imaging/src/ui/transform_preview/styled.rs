@@ -193,7 +193,7 @@ pub fn resample(image: &ColorImage, uv: [f32; 2], to_unit: &Homography, inside: 
     // pc: crates/ui-egui/src/tools/transform_fx.rs:164 (`resample`).
     let width = rect.width() as usize;
     let mut texels = vec![[0.0f32; 4]; width * rect.height() as usize];
-    let [iw, ih] = image.size;
+    let [iw, ih] = image.resolution();
     let (tw, th) = (f64::from(uv[0]) * iw as f64, f64::from(uv[1]) * ih as f64);
     let [m0, m1, m2] = to_unit.row(0);
     let [m3, m4, m5] = to_unit.row(1);
@@ -205,7 +205,7 @@ pub fn resample(image: &ColorImage, uv: [f32; 2], to_unit: &Homography, inside: 
     }
     let texel = |x: i64, y: i64| -> [f32; 4] {
         let (x, y) = (x.clamp(0, iw as i64 - 1) as usize, y.clamp(0, ih as i64 - 1) as usize);
-        image.pixels.get(y * iw + x).map_or([0.0; 4], |c| c.to_array().map(f32::from))
+        image.pixels().get(y * iw + x).map_or([0.0; 4], |c| c.to_array().map(f32::from))
     };
     let fade = |t: f64, n: f64| (t + 0.5).min(n - t + 0.5).clamp(0.0, 1.0) as f32;
     let straight = |p: [f32; 4]| -> [f32; 4] {
@@ -380,7 +380,7 @@ impl StyledPreview {
         let inside = Point::new(frame.quad.iter().map(|p| p.x * s / 4.0).sum(), frame.quad.iter().map(|p| p.y * s / 4.0).sum());
         let content = resample(&image, uv, &to_unit, inside, plan.content, frame.nearest);
         let expected = [plan.shown.width() as usize, plan.shown.height() as usize];
-        let Some(composed) = source.compose(&plan, &content).filter(|c| c.size == expected) else {
+        let Some(composed) = source.compose(&plan, &content).filter(|c| c.resolution() == expected) else {
             state.failed = Some(key);
             return None;
         };

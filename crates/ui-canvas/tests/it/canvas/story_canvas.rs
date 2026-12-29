@@ -28,8 +28,8 @@ impl RasterSource for Half {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let width = out.size[0];
-        for (index, pixel) in out.pixels.iter_mut().enumerate() {
+        let width = out.resolution()[0];
+        for (index, pixel) in out.pixels_mut().iter_mut().enumerate() {
             let x = region.x0 + (index % width) as i32 * factor as i32;
             *pixel = if x >= 160 { INK } else { Color32::TRANSPARENT };
         }
@@ -42,7 +42,7 @@ fn the_ground_shows_in_document_pixels_where_the_picture_is_clear() {
     for factor in [1, 2] {
         let mut out = ColorImage::filled([240 / factor as usize, 80 / factor as usize], Color32::TRANSPARENT);
         shown.read(PixelRect::new(0, 0, 240, 80), factor, &mut out);
-        let at = |x: usize| out.pixels[x / factor as usize];
+        let at = |x: usize| out.pixels()[x / factor as usize];
         assert_ne!(at(38), at(42), "a ground square ends at 40 document pixels at every texel size (factor {factor})");
         assert_eq!(at(2), at(82), "squares two apart match (factor {factor})");
         assert!(at(2).a() == u8::MAX && at(42).a() == u8::MAX, "the ground is opaque (factor {factor})");

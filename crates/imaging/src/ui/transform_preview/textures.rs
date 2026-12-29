@@ -59,7 +59,7 @@ impl PreviewPixels {
     /// by `1 − density × (1 − value)`, as the compositor applies a pixel mask.
     pub fn masked(mut self, mask: &PreviewMask) -> Self {
         let density = mask.density.clamp(0.0, 1.0);
-        for (texel, &value) in self.image.pixels.iter_mut().zip(&mask.values) {
+        for (texel, &value) in self.image.pixels_mut().iter_mut().zip(&mask.values) {
             let keep = (1.0 - density * (1.0 - f32::from(value) / 255.0)).clamp(0.0, 1.0);
             let [r, g, b, a] = texel.to_array();
             let scale = |c: u8| (f32::from(c) * keep).round() as u8;
@@ -159,7 +159,7 @@ impl PreviewTextures {
 
     /// The size of level 0 in texels.
     pub fn size(&self) -> [usize; 2] {
-        self.images.lock().unwrap_or_else(PoisonError::into_inner).first().map_or([0, 0], |image| image.size)
+        self.images.lock().unwrap_or_else(PoisonError::into_inner).first().map_or([0, 0], |image| image.resolution())
     }
 
     /// What the store of every preview's linear levels in `ctx` holds and uploaded this frame.
@@ -247,7 +247,7 @@ impl PreviewTextures {
     /// The level the chain gives for `n` (the last one when it ends at one texel above `n`) and its uv extent
     /// covering the source, from level 0's size alone.
     fn extent(&self, n: u32) -> Option<(u32, [f32; 2])> {
-        let base = self.images.lock().unwrap_or_else(PoisonError::into_inner).first()?.size;
+        let base = self.images.lock().unwrap_or_else(PoisonError::into_inner).first()?.resolution();
         let (mut size, mut level) = (base, 0);
         while level < n && (size[0] > 1 || size[1] > 1) {
             size = [size[0].div_ceil(2).max(1), size[1].div_ceil(2).max(1)];
@@ -291,7 +291,7 @@ fn level_of(images: &Mutex<Vec<Arc<ColorImage>>>, n: u32) -> Option<(Arc<ColorIm
             }
             (Arc::clone(images.last()?), images.len())
         };
-        if previous.size[0] <= 1 && previous.size[1] <= 1 {
+        if previous.resolution()[0] <= 1 && previous.resolution()[1] <= 1 {
             return Some((previous, (built - 1) as u32));
         }
         let next = Arc::new(halve(&previous));
@@ -304,10 +304,10 @@ fn level_of(images: &Mutex<Vec<Arc<ColorImage>>>, n: u32) -> Option<(Arc<ColorIm
 
 /// 2 × 2 box filter of a premultiplied image; an odd edge repeats its last row or column.
 fn halve(image: &ColorImage) -> ColorImage {
-    let [w, h] = image.size;
+    let [w, h] = image.resolution();
     let (nw, nh) = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
     let mut out = vec![Color32::TRANSPARENT; nw * nh];
-    let texel = |x: usize, y: usize| image.pixels.get(y.min(h.saturating_sub(1)) * w + x.min(w.saturating_sub(1))).copied().unwrap_or_default();
+    let texel = |x: usize, y: usize| image.pixels().get(y.min(h.saturating_sub(1)) * w + x.min(w.saturating_sub(1))).copied().unwrap_or_default();
     for (y, row) in out.chunks_mut(nw).enumerate() {
         for (x, o) in row.iter_mut().enumerate() {
             let quad = [texel(2 * x, 2 * y), texel(2 * x + 1, 2 * y), texel(2 * x, 2 * y + 1), texel(2 * x + 1, 2 * y + 1)];

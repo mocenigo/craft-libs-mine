@@ -838,9 +838,10 @@ fn icon_images(fixture: &mut Fixture, rect: egui::Rect) -> Vec<std::sync::Arc<eg
             match (delta.pos, page.as_mut()) {
                 (None, _) => page = Some(egui::ColorImage::clone(image)),
                 (Some([x, y]), Some(page)) => {
-                    for row in 0..image.size[1] {
-                        let to = (y + row) * page.size[0] + x;
-                        page.pixels[to..to + image.size[0]].copy_from_slice(&image.pixels[row * image.size[0]..(row + 1) * image.size[0]]);
+                    for row in 0..image.resolution()[1] {
+                        let to = (y + row) * page.resolution()[0] + x;
+                        page.pixels_mut()[to..to + image.resolution()[0]]
+                            .copy_from_slice(&image.pixels()[row * image.resolution()[0]..(row + 1) * image.resolution()[0]]);
                     }
                 }
                 (Some(_), None) => return None,
@@ -857,7 +858,7 @@ fn icon_images(fixture: &mut Fixture, rect: egui::Rect) -> Vec<std::sync::Arc<eg
         .iter()
         .filter_map(|(texture, uv)| paint.textures_delta.set.get(texture).and_then(|deltas| page(deltas)).map(|page| (page, *uv)))
         .map(|(page, uv)| {
-            let [width, height] = page.size.map(|side| side as f32);
+            let [width, height] = page.resolution().map(|side| side as f32);
             let (x, y) = ((uv.min.x * width).round() as usize, (uv.min.y * height).round() as usize);
             let (w, h) = ((uv.max.x * width).round() as usize - x, (uv.max.y * height).round() as usize - y);
             std::sync::Arc::new(page.region_by_pixels([x, y], [w, h]))

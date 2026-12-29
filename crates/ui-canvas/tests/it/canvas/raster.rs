@@ -127,7 +127,7 @@ impl RasterSource for Document {
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
         self.reads.borrow_mut().push((region, factor));
-        out.pixels.fill(Color32::from_gray(40));
+        out.pixels_mut().fill(Color32::from_gray(40));
     }
 }
 
@@ -400,8 +400,8 @@ fn wrapped_detail_stripes_sample_only_their_own_cropped_edges() {
             .into_iter()
             .find_map(|mesh| {
                 let meta = textures.meta(mesh.texture_id)?;
-                (meta.options.wrap_mode == egui::TextureWrapMode::Repeat && meta.size[repeated] == PERIOD && meta.size[cropped] < LONG)
-                    .then_some((mesh, meta.size[cropped]))
+                (meta.options.wrap_mode == egui::TextureWrapMode::Repeat && meta.resolution[repeated] == PERIOD && meta.resolution[cropped] < LONG)
+                    .then_some((mesh, meta.resolution[cropped]))
             })
             .expect("the canvas draws a repeating detail stripe");
         let half_texel = 0.5 / texels as f32;
@@ -1399,7 +1399,7 @@ impl RasterSource for Gradient {
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
         self.read.set(self.read.get() + i64::from(region.width()) * i64::from(region.height()));
         let (width, f) = (out.width(), factor as i32);
-        for (i, texel) in out.pixels.iter_mut().enumerate() {
+        for (i, texel) in out.pixels_mut().iter_mut().enumerate() {
             *texel = Gradient::texel(region.x0 + (i % width) as i32 * f, region.y0 + (i / width) as i32 * f);
         }
     }
@@ -1440,7 +1440,7 @@ fn a_detail_rebuilt_after_a_pan_has_the_texels_of_a_whole_read() {
         document.read(plan.region, factor, &mut whole);
         let mut paint = fixture.take_paint().expect("paint is recorded");
         let put = paint.textures_delta.set.values().flatten().find_map(|delta| match &delta.image {
-            egui::ImageData::Color(image) if delta.pos.is_none() && image.size == extent => Some(Arc::clone(image)),
+            egui::ImageData::Color(image) if delta.pos.is_none() && image.resolution() == extent => Some(Arc::clone(image)),
             _ => None,
         });
         // A renderer applies the deltas; the test only reads them.
@@ -1448,6 +1448,6 @@ fn a_detail_rebuilt_after_a_pan_has_the_texels_of_a_whole_read() {
         let put = put.unwrap_or_else(|| panic!("the pan puts a detail texture of {extent:?} texels"));
         let region = i64::from(plan.region.width()) * i64::from(plan.region.height());
         assert!(read < region, "factor {factor}: the pan read only part of the new region: {read} of {region} pixels");
-        assert!(put.pixels == whole.pixels, "factor {factor}: the rebuilt detail has the texels of a whole read");
+        assert!(put.pixels() == whole.pixels(), "factor {factor}: the rebuilt detail has the texels of a whole read");
     }
 }

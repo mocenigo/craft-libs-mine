@@ -284,14 +284,14 @@ impl RasterSource for MockImage {
         // Every fixture of a trial run reads the same tiles anew, and computing them took most of the stories' trial
         // time, so the texels of each read are kept for the process. They depend on the size, not on the revision.
         static READS: Mutex<Option<HashMap<ReadKey, Arc<[Color32]>>>> = Mutex::new(None);
-        let key = ReadKey { size: self.size, region, factor, texels: out.size };
+        let key = ReadKey { size: self.size, region, factor, texels: out.resolution() };
         let cached = READS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_default().get(&key).cloned();
         let texels = cached.unwrap_or_else(|| {
-            let texels = self.texels(region, factor, out.size);
+            let texels = self.texels(region, factor, out.resolution());
             READS.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_default().insert(key, texels.clone());
             texels
         });
-        out.pixels.copy_from_slice(&texels);
+        out.pixels_mut().copy_from_slice(&texels);
     }
 }
 

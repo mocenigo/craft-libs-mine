@@ -305,9 +305,9 @@ impl RasterSource for SelectionPreviewSource<'_> {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let [width, height] = out.size;
+        let [width, height] = out.resolution();
         // The backdrop on the same grid of texels as the preview.
-        let under = self.backdrop.map(|backdrop| backdrop_texels(backdrop, region, factor, out.size));
+        let under = self.backdrop.map(|backdrop| backdrop_texels(backdrop, region, factor, out.resolution()));
         let (k, factor) = (i64::from(self.reduction), i64::from(factor));
         let mut row = vec![0.0_f32; width];
         for ty in 0..height {
@@ -320,9 +320,9 @@ impl RasterSource for SelectionPreviewSource<'_> {
                     *value = self.mask.at(i32::try_from((x0 + tx as i64 * factor) / k).unwrap_or(i32::MAX), y);
                 }
             }
-            for (tx, (pixel, &coverage)) in out.pixels[ty * width..(ty + 1) * width].iter_mut().zip(&row).enumerate() {
+            for (tx, (pixel, &coverage)) in out.pixels_mut()[ty * width..(ty + 1) * width].iter_mut().zip(&row).enumerate() {
                 let tint = self.mode.pixel(coverage, &self.look);
-                let below = under.as_ref().and_then(|under| under.pixels.get(ty * width + tx)).filter(|below| below.a() > 0);
+                let below = under.as_ref().and_then(|under| under.pixels().get(ty * width + tx)).filter(|below| below.a() > 0);
                 *pixel = match below {
                     Some(&below) => tinted_over(tint, below),
                     None => {
@@ -348,7 +348,7 @@ fn backdrop_texels(backdrop: &dyn RasterSource, region: PixelRect, factor: u32, 
         let part_size = [texels(inside.size().width), texels(inside.size().height)];
         let mut part = ColorImage::filled(part_size, Color32::TRANSPARENT);
         backdrop.read(inside, factor, &mut part);
-        for (to, from) in under.pixels.chunks_exact_mut(size[0].max(1)).zip(part.pixels.chunks_exact(part_size[0].max(1))) {
+        for (to, from) in under.pixels_mut().chunks_exact_mut(size[0].max(1)).zip(part.pixels().chunks_exact(part_size[0].max(1))) {
             for (to, from) in to.iter_mut().zip(from) {
                 *to = *from;
             }

@@ -229,7 +229,7 @@ impl<'a> PixelGrid<'a> {
     fn read_pixels(&self, region: PixelRect) -> Vec<[f32; 4]> {
         let mut image = ColorImage::filled([region.width() as usize, region.height() as usize], Color32::TRANSPARENT);
         self.source.read(region, 1, &mut image);
-        image.pixels.iter().map(|c| c.to_srgba_unmultiplied().map(|v| f32::from(v) / 255.0)).collect()
+        image.pixels().iter().map(|c| c.to_srgba_unmultiplied().map(|v| f32::from(v) / 255.0)).collect()
     }
 
     /// The document pixels `view` shows.

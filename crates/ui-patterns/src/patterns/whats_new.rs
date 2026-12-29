@@ -185,9 +185,9 @@ impl WhatsNewPicture {
 /// covers: a texture has no mipmaps, so one drawn much smaller than it is would lose thin lines. An image that is not
 /// larger stays as it is.
 fn reduced(image: &ColorImage, side: usize) -> ColorImage {
-    let [width, height] = image.size;
+    let [width, height] = image.resolution();
     let scale = (side as f32 / width as f32).min(side as f32 / 1.5 / height as f32);
-    if !(scale > 0.0 && scale < 1.0) || image.pixels.len() != width * height {
+    if !(scale > 0.0 && scale < 1.0) || image.pixels().len() != width * height {
         return image.clone();
     }
     let to = |length: usize| ((length as f32 * scale).round() as usize).max(1);
@@ -199,7 +199,7 @@ fn reduced(image: &ColorImage, side: usize) -> ColorImage {
             for &(y, tall) in rows {
                 for &(x, wide) in columns {
                     let part = tall * wide;
-                    for (total, channel) in sum.iter_mut().zip(image.pixels[y * width + x].to_array()) {
+                    for (total, channel) in sum.iter_mut().zip(image.pixels()[y * width + x].to_array()) {
                         *total += f32::from(channel) * part;
                     }
                     area += part;

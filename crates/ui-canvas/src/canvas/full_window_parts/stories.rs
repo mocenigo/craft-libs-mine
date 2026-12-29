@@ -34,12 +34,12 @@ impl RasterSource for Flat {
     }
 
     fn read(&self, region: PixelRect, factor: u32, out: &mut ColorImage) {
-        let [width, height] = out.size;
+        let [width, height] = out.resolution();
         for row in 0..height {
             for column in 0..width {
                 let x = region.x0 + ((column as u32 + 1) * factor) as i32 - 1;
                 let transparent = self.half && x < (IMAGE.width / 2) as i32;
-                out.pixels[row * width + column] = if transparent { Color32::TRANSPARENT } else { self.colour };
+                out.pixels_mut()[row * width + column] = if transparent { Color32::TRANSPARENT } else { self.colour };
             }
         }
     }

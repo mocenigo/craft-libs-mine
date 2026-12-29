@@ -480,7 +480,7 @@ impl Mark {
         let texture = TextureCache::texture(painter.ctx(), key, || {
             // White at the mask's coverage, tinted with the ink when drawn.
             let pixels = mask.iter().map(|coverage| Color32::from_white_alpha(*coverage)).collect();
-            ColorImage { size: [side, side], source_size: vec2(px as f32, px as f32), pixels }
+            ColorImage::new([side, side], pixels)
         });
         let shown = Rect::from_min_size(rect.center().round_to_pixels(ppp) - Vec2::splat(px as f32 / ppp / 2.0), Vec2::splat(px as f32 / ppp));
         let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));

@@ -35,8 +35,8 @@ fn gridded(key: u64) -> ColorImage {
 
 fn make_gridded(key: u64) -> ColorImage {
     let mut image = sample_picture(key, PICTURE);
-    let width = image.size[0];
-    for (at, pixel) in image.pixels.iter_mut().enumerate() {
+    let width = image.resolution()[0];
+    for (at, pixel) in image.pixels_mut().iter_mut().enumerate() {
         let (x, y) = ((at % width) as u32, (at / width) as u32);
         if x % GRID.0 < GRID.1 || y % GRID.0 < GRID.1 {
             let lift = |c: u8| c + (u8::MAX - c) / 4 * 3;

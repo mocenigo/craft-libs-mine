@@ -255,7 +255,7 @@ fn sample_image() -> ColorImage {
                 }
                 sum / (SUPERSAMPLE * SUPERSAMPLE) as f32
             };
-            image.pixels[y * SAMPLE_SIDE + x] = Color32::from_gray(grey.round() as u8);
+            image.pixels_mut()[y * SAMPLE_SIDE + x] = Color32::from_gray(grey.round() as u8);
         }
     }
     image
