@@ -12,7 +12,7 @@ use craft_ui::choice::Segmented;
 use craft_ui::contract::Role;
 use craft_ui::contract::{Bind, BodyCx, DropMark, Entry, PlainData, Show as _, ShowContainer as _, SizeLimits, Tracked};
 use craft_ui::display::Text;
-use craft_ui::docking::{DividerKind, DockConfig, DockGrid, DockPanels, GroupAt, HidePanels, PanelKey, PanelSpec, PanelSpecs, SourceKind, native};
+use craft_ui::docking::{DividerKind, DockConfig, DockGrid, DockPanels, DragUnit, GroupAt, GroupDrag, HidePanels, PanelKey, PanelSpec, PanelSpecs, SourceKind, native};
 use craft_ui::menu::{GroupItem, Menu, MenuItem, PanelRow};
 use craft_ui::patterns::dock::DockArea;
 use craft_ui::pickers::Select;
@@ -766,6 +766,43 @@ fn dragging_a_native_palette_by_its_title_row_docks_it_where_the_os_moves_window
         docked |= docks_window(&dock.frame(vec![]).0);
     }
     assert!(docked, "the button's release docks the whole window");
+}
+
+/// Where the OS moves a dock window — dragged by its OS title bar, where the app saw no press — the move is
+/// monitored as the dock's window-unit drag (`os_move_placed` in the window body): the system pointer and button,
+/// sampled as the pass begins, start it with no press event, and the app sends the window no move of its own.
+/// The mark over the main window and the dock on the release are the later steps of this trial.
+#[trial]
+fn an_os_dragged_native_palette_starts_the_dock_drag_without_a_press() {
+    let system = Arc::new(FakeSystem::new());
+    let mut dock = NativeDock::on(Os::Mac, system.clone());
+    // The grab point on the palette's title row, in desktop points, and the button the system reads held.
+    let grab = FLOAT_AT.min + ROW_AT.to_vec2();
+    system.set_pointer(Some([grab.x, grab.y]));
+    system.set_buttons_held(Some(HeldButtons::PRIMARY));
+    let unit = |dock: &NativeDock| drag::active::<GroupDrag<u32>>(&dock.windows.ctx).map(|drag| drag.unit.clone());
+    // A held button with no move and no press starts nothing.
+    dock.frame(vec![]);
+    assert_eq!(unit(&dock), None, "a held button with no move starts no drag");
+    // The OS moves the window, keeping the grabbed point under the pointer: no event reaches the app.
+    let delta = Vec2::new(-100.0, 0.0);
+    dock.windows.child_info(info(true, FLOAT_AT.translate(delta)));
+    system.set_pointer(Some([grab.x + delta.x, grab.y + delta.y]));
+    let (actions, commands) = dock.frame(vec![]);
+    assert_eq!(
+        unit(&dock),
+        Some(DragUnit::Window(1)),
+        "the OS-driven move starts the dock's window-unit drag with no press event"
+    );
+    assert!(!commands.contains(&ViewportCommand::StartDrag), "the app hands no move to the OS: {commands:?}");
+    assert!(outer_positions(&commands).is_empty(), "the app sends the window no place of its own: {commands:?}");
+    // The monitored Begin/Update set the window moving, so the dock records no placement mid-drag: the bare
+    // Commit an unmonitored OS move would record (:the_dock_records_where_the_os_put_its_native_window) is gone.
+    assert!(
+        actions.iter().all(|action| !matches!(action, Action::SetNative { .. })),
+        "the monitored move records no placement mid-drag: {actions:?}"
+    );
+    assert!(drag::mark(&dock.windows.ctx).is_none(), "the pointer is still outside the main window, so no mark shows");
 }
 
 /// On Windows the system's move loop moves the palette, so the window follows the pointer at the pointer's rate and
