@@ -38,7 +38,7 @@ pub use host::dialog_probe;
 pub use host::{ChildDialog, DialogHost, DialogResult, DrawnColors, FieldRefusal, OpenDialog, Opening, StackDialog, StartupStage};
 pub use job_progress::{JobAnswer, JobProgress, JobProgressOutput};
 pub use json_numbers::{read_json, whole_number};
-pub use modal::{ButtonPlace, Dialog, DialogPlacement, DialogStyle, TitleSlot};
+pub use modal::{ButtonPlace, Dialog, DialogPlacement, DialogStyle, DialogWindows, TitleSlot};
 pub use prompt::{Prompt, PromptLook, PromptOutput};
 pub use prompts::{PromptAnswer, PromptChoice, PromptKind, StandardPrompt, StandardPromptOutput};
 pub use recovery::{RecoveredDocument, RecoveryAnswer, RecoveryChoice, RecoveryDialog, RecoveryOutput};
