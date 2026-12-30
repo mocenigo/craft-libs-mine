@@ -403,19 +403,19 @@ jxl-color = { path = "vendor/jxl-color" }
 jxl-frame = { path = "vendor/jxl-frame" }
 jxl-oxide = { path = "vendor/jxl-oxide" }
 jxl-render = { path = "vendor/jxl-render" }
-ecolor = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-emath = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-winit = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_glow = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-eframe = { git = "https://github.com/storytold/egui.git", rev = "3825167ffcd80f99c1c72993f084d7cd86c50ba9" }
-# egui-winit at the egui rev above calls `with_tool_window` and the X11 `with_skip_taskbar`, which
-# this winit rev adds. Move the two pins together; craft::egui_fork::{WINIT_GIT, WINIT_REV} must equal this entry.
-winit ={ git = "https://github.com/storytold/winit.git", rev = "b760984a9ed185e0ad3458b5f958f03a05a4cc61" }
+ecolor = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+emath = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+epaint = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+epaint_default_fonts = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+egui = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+egui-winit = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+egui-wgpu = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+egui_glow = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+egui_kittest = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+eframe = { git = "https://github.com/storytold/egui.git", rev = "183ea9469adbada46d6908fd7e23e4e3fed1d01a" }
+# egui-winit at the egui rev above calls `with_tool_window`, the X11 `with_skip_taskbar` and macOS
+# `with_panel`, which this winit rev adds. Move the two pins together; craft::egui_fork::{WINIT_GIT, WINIT_REV} must equal this entry.
+winit ={ git = "https://github.com/storytold/winit.git", rev = "01953048495a77651eb2945abed257566fd41316" }
 
 # symphonia's FLAC decoder restores LPC samples as `residual + (prediction as i32)`. In a valid
 # 32-bit stream the prediction can leave the i32 range while the sum does not, so a debug build
