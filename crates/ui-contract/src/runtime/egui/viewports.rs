@@ -7,9 +7,33 @@ use egui::{
 };
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-/// Whether the integration opens OS viewports: false where egui embeds them in the root (web, tests).
+/// Whether the integration opens OS viewports: false where egui embeds them in the root (web, tests), and false
+/// where a mount found no immediate viewport renderer (`note_renderer_missing`). egui embeds an immediate
+/// viewport whose integration installed no renderer whatever `embed_viewports` says, and running the body in the
+/// opener's window would change its widgets' layer mid-pass.
 pub(crate) fn available(ctx: &Context) -> bool {
-    !ctx.embed_viewports()
+    !ctx.embed_viewports() && !renderer_missing(ctx)
+}
+
+/// Whether a mount observed egui embedding an immediate viewport: the integration installed no immediate viewport
+/// renderer on this thread, so no window mounts, whatever `embed_viewports` says. egui exposes no read of its
+/// renderer — a thread-local set by `Context::set_immediate_viewport_renderer` — so the observation a refused
+/// mount made is the only signal, and it latches per context.
+fn renderer_missing(ctx: &Context) -> bool {
+    super::memory::peek_copy(ctx, renderer_missing_id()).unwrap_or(false)
+}
+
+/// Records that a mount found no immediate viewport renderer, so every later mount decision refuses windows
+/// ([`available`]) and each mount folds to its fallback layer.
+fn note_renderer_missing(ctx: &Context) {
+    if !renderer_missing(ctx) {
+        log::warn!("no immediate viewport renderer installed: windows mount on their fallback layers");
+    }
+    super::memory::put(ctx, renderer_missing_id(), true);
+}
+
+fn renderer_missing_id() -> egui::Id {
+    super::memory::unique("craft_ui.viewports.renderer_missing")
 }
 
 /// The viewport the running viewport was opened from; the root for the root.
@@ -116,7 +140,8 @@ pub(crate) fn builder(spec: &Spec<'_>) -> ViewportBuilder {
 }
 
 /// Opens (or keeps) the OS viewport `id` with `builder` and runs `body` once for each pass the viewport gets in this
-/// call; `None` when the window could not be opened.
+/// call; `None` when the window could not be opened, and `None` without running `body` when egui embedded the
+/// viewport for want of an immediate viewport renderer, which latches [`available`] to false.
 ///
 /// A panic of `body` goes on to the caller once egui has ended the window's pass. Unwinding through egui would leave the
 /// window on its stack of running viewports, and a host that catches the panic would then end the window's pass where it
@@ -124,7 +149,15 @@ pub(crate) fn builder(spec: &Spec<'_>) -> ViewportBuilder {
 pub(crate) fn show_immediate<T>(ctx: &Context, id: ViewportId, builder: ViewportBuilder, mut body: impl FnMut(&mut Ui) -> T) -> Option<T> {
     let mut panicked = None;
     // A window or surface that fails to attach never runs the body: None, not a panic.
-    let shown = ctx.try_show_viewport_immediate(id, builder, |ui, _| {
+    let shown = ctx.try_show_viewport_immediate(id, builder, |ui, class| {
+        // egui embeds an immediate viewport whose integration installed no immediate viewport renderer, whatever
+        // `embed_viewports` says: refuse the attach rather than run the body in a layer of the opener's window,
+        // where its widgets would change layer mid-pass. A refused attach never runs the body, and the mount falls
+        // back to its layer; the record keeps every later mount decision from trying again.
+        if matches!(class, egui::ViewportClass::EmbeddedWindow) && !ctx.embed_viewports() {
+            note_renderer_missing(ctx);
+            return None;
+        }
         // egui may run the window again to lay it out: a body that panicked does not run twice.
         if panicked.is_some() {
             return None;
