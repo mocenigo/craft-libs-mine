@@ -38,7 +38,7 @@ pub use reorder::REORDER_BAND;
 pub use scroll::{STRIP_BACK, STRIP_FORWARD};
 pub(crate) use window::MOVE_BAND;
 use window::WindowMode;
-pub use window::{WindowKeys, grip_band, keep_inside};
+pub use window::{WindowKeys, grip_band, keep_inside, os_move_monitored};
 
 /// The scroll region's view in the last pass that showed it.
 #[derive(Clone, Default)]

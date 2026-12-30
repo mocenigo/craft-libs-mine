@@ -12,7 +12,7 @@ use crate::runtime::egui::injected;
 use crate::runtime::egui::pass;
 use crate::runtime::egui::viewports;
 use crate::runtime::env::{EnvView, ShellEntry};
-use crate::runtime::memory::sub;
+use crate::runtime::memory::{MemoryStage, sub};
 use crate::runtime::windows::{self, ResizeEdge, WindowAction, WindowHit};
 use crate::runtime::{keys, pointer};
 use crate::style::UiTokens;
@@ -231,6 +231,15 @@ struct WindowPlaced(Option<Rect>);
 /// ([`BodyHooks::os_move_placed`]): `Some` with the rect the drag began at while it runs, `None` otherwise.
 #[derive(Clone, Default)]
 struct OsDragged(Option<Rect>);
+
+/// Whether the move of the container `id`'s OS window is being monitored as an OS-driven drag
+/// ([`BodyHooks::os_move_placed`]): the dock starts such a move's window-unit drag with the session anchored to
+/// the system's button sampler rather than the pointer's events ([`crate::runtime::drag::start_system_held`]),
+/// because no press reached the app. False for every other move, app-run ones included.
+#[doc(hidden)]
+pub fn os_move_monitored(memory: &mut MemoryStage, id: Id) -> bool {
+    memory.shown::<OsDragged>(sub(sub(id, "body"), "os_dragged")).0.is_some()
+}
 
 /// The edge or corner a resize from `before` to `after` moved: on each axis whose length changed, the side that moved,
 /// or the far side (bottom, end of the screen's x) when both did.

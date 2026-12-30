@@ -8,7 +8,7 @@
 
 use super::placed::{Laid, split_keeping_row_below};
 use super::{DockSpot, DockTargets, FloatSpace, GroupDrag, PanelDrag, PanelKey, Placing, WindowColumn, placed_rect};
-use crate::contract::{Component, Cx, DropMark, DropOperation, DropTarget, NameBeside, Pointer as _};
+use crate::contract::{Component, Cx, DropMark, DropOperation, DropTarget, NameBeside, Pointer as _, os_move_monitored};
 use crate::primitives::IconSpec;
 use crate::runtime::drag::{self, DragPreview};
 use crate::runtime::env::{AppValues, EnvValue, EnvView, Label};
@@ -16,6 +16,7 @@ use craft_behavior::dock::{Action, DockEdge, DockPlacement, Layout, Node, PanelP
 use craft_behavior::{CancelReason, DockSide};
 use egui::{Context, Id, Pos2, Rect, Vec2};
 use std::hash::Hash;
+use std::sync::Arc;
 
 /// What a dock drag moves: one panel, or the whole group, floating window or column of a panel.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -793,7 +794,14 @@ where
 {
     let started = started(&cx.env);
     let drag = GroupDrag { unit: DragUnit::Window(anchor), active, source: Some(size), fitted: None, strip: None, press: None, started, title_row };
-    cx.start_drag(drag, DragPreview::None);
+    // A move the OS runs (monitored in the window body, [`os_move_monitored`]) never pressed the app's pointer, so
+    // the session follows the system's button sampler rather than the pointer's events and lives while the OS holds
+    // the button. Every other window drag keeps the pointer's anchor.
+    if os_move_monitored(&mut cx.core.memory, cx.core.id) {
+        drag::start_system_held(&cx.core.ctx, cx.core.id, &cx.core.env, Arc::new(drag), Vec::new(), DragPreview::None);
+    } else {
+        cx.start_drag(drag, DragPreview::None);
+    }
 }
 
 /// Starts the drag of `unit` out of a collapsed column, from its icons of size `strip`, whose shown panel is
