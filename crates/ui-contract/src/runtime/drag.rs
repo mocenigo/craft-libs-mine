@@ -432,6 +432,10 @@ struct Session {
     /// session, and its window loss cancels it.
     viewport: ViewportId,
     button: PointerButton,
+    /// The button is read from the system's sampler rather than the pointer's events: a move of an OS window the OS
+    /// runs, dragged by its OS title bar, where no press reached the app. The session lives while the system reads
+    /// the primary button held and ends when it reads it up ([`start_system_held`]).
+    system_held: bool,
     payload: Arc<dyn Any + Send + Sync>,
     /// More payloads of the same drag, one per type, which targets of their types take: a collection's row drag maps
     /// to them.
@@ -645,6 +649,33 @@ pub fn start(
     also: Vec<Arc<dyn Any + Send + Sync>>,
     preview: DragPreview,
 ) {
+    start_inner(ctx, source, env, payload, also, preview, false);
+}
+
+/// [`start`] for a drag whose button the OS holds rather than the pointer's events: a move of an OS window the OS
+/// runs, dragged by its OS title bar, where no press reached the app ([`crate::contract::os_move_monitored`]). The
+/// session follows the system's button sampler, so it lives while the system reads the primary button held and ends
+/// when it reads it up, however many passes the OS's own drag loop lets run in between.
+pub fn start_system_held(
+    ctx: &Context,
+    source: Id,
+    env: &EnvView<'_>,
+    payload: Arc<dyn Any + Send + Sync>,
+    also: Vec<Arc<dyn Any + Send + Sync>>,
+    preview: DragPreview,
+) {
+    start_inner(ctx, source, env, payload, also, preview, true);
+}
+
+fn start_inner(
+    ctx: &Context,
+    source: Id,
+    env: &EnvView<'_>,
+    payload: Arc<dyn Any + Send + Sync>,
+    also: Vec<Arc<dyn Any + Send + Sync>>,
+    preview: DragPreview,
+    system_held: bool,
+) {
     let viewport = WindowHost::of(ctx).viewport_of(source).unwrap_or_else(|| pass::current_viewport(ctx));
     let began = pass::root_frame_nr(ctx);
     board(ctx, |board| {
@@ -659,6 +690,7 @@ pub fn start(
                 moving: Moving { viewport: Some(viewports::viewport_id(source)) },
                 viewport,
                 button,
+                system_held,
                 payload,
                 also,
                 preview,
@@ -1059,6 +1091,7 @@ fn os_session(files: Vec<OsFile>, viewport: ViewportId, frame: u64) -> Session {
         moving: Moving::default(),
         viewport,
         button: PointerButton::Primary,
+        system_held: false,
         payload: Arc::new(OsFiles { files }),
         also: Vec::new(),
         preview: DragPreview::None,
@@ -1669,8 +1702,19 @@ pub(crate) fn end_pass(ctx: &Context) {
     });
     let over_this_window = pointer::frame_raw(ctx).pos.is_some();
     let frame = pass::root_frame_nr(ctx);
-    let held = board(ctx, |board| board.session.as_ref().map(|session| (session.os, session.button, session.dropped)))
-        .is_none_or(|(os, button, dropped)| if os { dropped != Some(frame) } else { button_held(ctx, button) });
+    let held = board(ctx, |board| {
+        board.session.as_ref().map(|session| (session.os, session.system_held, session.button, session.dropped))
+    })
+    .is_none_or(|(os, system_held, button, dropped)| {
+        if os {
+            dropped != Some(frame)
+        } else if system_held {
+            // The OS runs the move and sends the app no pointer events: the button is read from the system's sampler.
+            windows::system_primary_held(ctx)
+        } else {
+            button_held(ctx, button)
+        }
+    });
     let source = source_viewport(ctx);
     let is_source = source == Some(viewport);
     let origin = source.and_then(|source| WindowHost::of(ctx).place(source));
@@ -1727,7 +1771,10 @@ pub(crate) fn end_pass(ctx: &Context) {
                 session.released = Some(frame);
                 if foreign_target {
                     let released = raw.releases.iter().rev().find(|released| released.button == session.button);
-                    let desktop = if released.is_some_and(|released| released.synthesized) {
+                    // A session the system's button sampler holds (start_system_held) saw no press and will see no
+                    // release event either, so its release lies where the system reads the pointer, as a synthesized
+                    // release's does; the pointer's own events carry no position of a move the OS runs.
+                    let desktop = if session.system_held || released.is_some_and(|released| released.synthesized) {
                         windows::system_point(ctx)
                     } else {
                         released.map(|released| released.pos).or(raw.pos).zip(origin).map(|(at, origin)| origin.to_desktop(at))

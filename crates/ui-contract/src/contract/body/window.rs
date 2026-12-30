@@ -12,7 +12,7 @@ use crate::runtime::egui::injected;
 use crate::runtime::egui::pass;
 use crate::runtime::egui::viewports;
 use crate::runtime::env::{EnvView, ShellEntry};
-use crate::runtime::memory::sub;
+use crate::runtime::memory::{MemoryStage, sub};
 use crate::runtime::windows::{self, ResizeEdge, WindowAction, WindowHit};
 use crate::runtime::{keys, pointer};
 use crate::style::UiTokens;
@@ -226,6 +226,20 @@ struct WindowSize {
 /// container keeps as a layer keeps its own.
 #[derive(Clone, Default)]
 struct WindowPlaced(Option<Rect>);
+
+/// A move of a viewport mount's OS window that the OS runs and the container monitors as a drag
+/// ([`BodyHooks::os_move_placed`]): `Some` with the rect the drag began at while it runs, `None` otherwise.
+#[derive(Clone, Default)]
+struct OsDragged(Option<Rect>);
+
+/// Whether the move of the container `id`'s OS window is being monitored as an OS-driven drag
+/// ([`BodyHooks::os_move_placed`]): the dock starts such a move's window-unit drag with the session anchored to
+/// the system's button sampler rather than the pointer's events ([`crate::runtime::drag::start_system_held`]),
+/// because no press reached the app. False for every other move, app-run ones included.
+#[doc(hidden)]
+pub fn os_move_monitored(memory: &mut MemoryStage, id: Id) -> bool {
+    memory.shown::<OsDragged>(sub(sub(id, "body"), "os_dragged")).0.is_some()
+}
 
 /// The edge or corner a resize from `before` to `after` moved: on each axis whose length changed, the side that moved,
 /// or the far side (bottom, end of the screen's x) when both did.
@@ -949,7 +963,8 @@ impl BodyHooks<'_> {
     /// A viewport mount in an OS window reports the window's moves and resizes from its facts, through the
     /// `placement_changed` a layer reports its own through: one `Commit` per change, as the platform tells no gesture
     /// phase. The first facts are the window's placement, not a change; the steps of a move the app runs are that
-    /// move's own ([`Self::window_move`]).
+    /// move's own ([`Self::window_move`]), and a move the OS runs of a dock window is monitored as a drag
+    /// ([`Self::os_move_placed`]).
     pub(super) fn window_placed(&mut self, props: &ContainerProps, core: &mut CxCore<'_>) {
         if !matches!(props.mount, Mount::Viewport { .. }) {
             return;
@@ -962,6 +977,11 @@ impl BodyHooks<'_> {
         if self.mode.moving.is_some() || self.mode.sizing.is_some() {
             return;
         }
+        // A dock window the OS moves — dragged by its OS title bar, where the app saw no press — is monitored as a
+        // drag, so the dock's window-unit drag starts and docks on release. Every other path is unchanged.
+        if overlay_of(props).is_some_and(|overlay| overlay.moved_by_app) && self.os_move_placed(viewport, core, before, now) {
+            return;
+        }
         let Some(before) = before.filter(|before| *before != now) else { return };
         let kind = resized_edge(before, now).map_or(PlacementKind::Move, PlacementKind::Size);
         // The size of a window its caller sizes is the caller's own: the window reports only its moves.
@@ -969,6 +989,59 @@ impl BodyHooks<'_> {
             return;
         }
         self.reports.push(PlacementChange { rect: now, phase: GesturePhase::Commit, pointer: None, kind, continued: false });
+    }
+
+    /// Monitors a move of a dock window's OS window that the OS runs — dragged by its OS title bar, where the app
+    /// saw no press — as a gesture reported through `placement_changed`, so the dock's window-unit drag starts and
+    /// docks on release. Only a window whose move the app would run (`Overlay::moved_by_app`, set where the dock
+    /// starts its window-unit drag) is monitored, only a pure move (a live resize the OS runs is not a drag to
+    /// dock), and only while the system reads the primary button held with the pointer inside the window: a
+    /// title-bar drag keeps the grabbed point under the pointer, so a placement the app commanded while the button
+    /// is held elsewhere does not begin one. The reported rects keep the size the drag began at, as a move the app
+    /// runs does. Returns whether the change was reported here, so the caller reports
+    /// no bare `Commit` of its own. A drag still running when the button reads up is committed and forgotten on
+    /// that pass, so a pass loop starved during the OS's modal drag loop cannot leave half a gesture behind.
+    fn os_move_placed(&mut self, viewport: ViewportId, core: &mut CxCore<'_>, before: Option<Rect>, now: Rect) -> bool {
+        let ctx = core.ctx.clone();
+        let host = windows::WindowHost::of(&ctx);
+        let held = windows::system_primary_held(&ctx);
+        let dragged = &mut core.memory.shown::<OsDragged>(sub(sub(core.id, "body"), "os_dragged")).0;
+        let change = |rect: Rect, phase: GesturePhase| PlacementChange { rect, phase, pointer: None, kind: PlacementKind::Move, continued: false };
+        if let Some(start) = *dragged {
+            // The size is frozen at the drag's start, as a move the app runs freezes it ([`Self::window_move`]):
+            // a size change mid-drag is not part of the move.
+            let at = |rect: Rect| Rect::from_min_size(rect.min, start.size());
+            // The release went to the OS's own drag loop, which the app may never see as an event: the first pass
+            // that reads the button up commits the drag and forgets it.
+            if !held {
+                *dragged = None;
+                windows::note_moved_pointer(&ctx, viewport, None);
+                self.reports.push(change(at(now), GesturePhase::Commit));
+                return true;
+            }
+            let changed = before.is_some_and(|before| before != now);
+            if changed {
+                self.reports.push(change(at(now), GesturePhase::Update));
+            }
+            // The OS sends the app no pointer events of its own while it moves the window: keep the passes coming
+            // and the drag's desktop pointer recorded, as a move the app runs does ([`Self::window_move`]).
+            crate::runtime::egui::repaint::request(&ctx);
+            windows::note_moved_pointer(&ctx, viewport, host.desktop_pointer());
+            return changed;
+        }
+        let Some(before) = before.filter(|before| *before != now) else { return false };
+        if resized_edge(before, now).is_some() {
+            return false;
+        }
+        if !held || !host.desktop_pointer().is_some_and(|pointer| now.contains(pointer)) {
+            return false;
+        }
+        *dragged = Some(before);
+        self.reports.push(change(before, GesturePhase::Begin));
+        self.reports.push(change(now, GesturePhase::Update));
+        crate::runtime::egui::repaint::request(&ctx);
+        windows::note_moved_pointer(&ctx, viewport, host.desktop_pointer());
+        true
     }
 
     /// The move band and the grips (16.3). A layer's move and resize the layer; those of an OS window (`os_window`)
