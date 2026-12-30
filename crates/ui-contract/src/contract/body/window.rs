@@ -988,7 +988,8 @@ impl BodyHooks<'_> {
     /// starts its window-unit drag) is monitored, only a pure move (a live resize the OS runs is not a drag to
     /// dock), and only while the system reads the primary button held with the pointer inside the window: a
     /// title-bar drag keeps the grabbed point under the pointer, so a placement the app commanded while the button
-    /// is held elsewhere does not begin one. Returns whether the change was reported here, so the caller reports
+    /// is held elsewhere does not begin one. The reported rects keep the size the drag began at, as a move the app
+    /// runs does. Returns whether the change was reported here, so the caller reports
     /// no bare `Commit` of its own. A drag still running when the button reads up is committed and forgotten on
     /// that pass, so a pass loop starved during the OS's modal drag loop cannot leave half a gesture behind.
     fn os_move_placed(&mut self, viewport: ViewportId, core: &mut CxCore<'_>, before: Option<Rect>, now: Rect) -> bool {
@@ -997,18 +998,21 @@ impl BodyHooks<'_> {
         let held = windows::system_primary_held(&ctx);
         let dragged = &mut core.memory.shown::<OsDragged>(sub(sub(core.id, "body"), "os_dragged")).0;
         let change = |rect: Rect, phase: GesturePhase| PlacementChange { rect, phase, pointer: None, kind: PlacementKind::Move, continued: false };
-        if dragged.is_some() {
+        if let Some(start) = *dragged {
+            // The size is frozen at the drag's start, as a move the app runs freezes it ([`Self::window_move`]):
+            // a size change mid-drag is not part of the move.
+            let at = |rect: Rect| Rect::from_min_size(rect.min, start.size());
             // The release went to the OS's own drag loop, which the app may never see as an event: the first pass
             // that reads the button up commits the drag and forgets it.
             if !held {
                 *dragged = None;
                 windows::note_moved_pointer(&ctx, viewport, None);
-                self.reports.push(change(now, GesturePhase::Commit));
+                self.reports.push(change(at(now), GesturePhase::Commit));
                 return true;
             }
             let changed = before.is_some_and(|before| before != now);
             if changed {
-                self.reports.push(change(now, GesturePhase::Update));
+                self.reports.push(change(at(now), GesturePhase::Update));
             }
             // The OS sends the app no pointer events of its own while it moves the window: keep the passes coming
             // and the drag's desktop pointer recorded, as a move the app runs does ([`Self::window_move`]).
