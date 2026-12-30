@@ -1771,7 +1771,10 @@ pub(crate) fn end_pass(ctx: &Context) {
                 session.released = Some(frame);
                 if foreign_target {
                     let released = raw.releases.iter().rev().find(|released| released.button == session.button);
-                    let desktop = if released.is_some_and(|released| released.synthesized) {
+                    // A session the system's button sampler holds (start_system_held) saw no press and will see no
+                    // release event either, so its release lies where the system reads the pointer, as a synthesized
+                    // release's does; the pointer's own events carry no position of a move the OS runs.
+                    let desktop = if session.system_held || released.is_some_and(|released| released.synthesized) {
                         windows::system_point(ctx)
                     } else {
                         released.map(|released| released.pos).or(raw.pos).zip(origin).map(|(at, origin)| origin.to_desktop(at))
