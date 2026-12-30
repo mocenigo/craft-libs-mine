@@ -1,15 +1,17 @@
 //! The egui fork the library is built with, and the check that an app's lockfile uses it.
 
 /// The egui fork the library is built and tested with. Apps patch egui to exactly this.
-pub const GIT: &str = "https://github.com/storytold/egui.git";
-/// The commit of [`GIT`].
-pub const REV: &str = "183ea9469adbada46d6908fd7e23e4e3fed1d01a";
+pub const GIT: &str = "https://github.com/mocenigo/egui-mine.git";
+/// The commit of [`GIT`]: merge of egui#55 (with_panel) and egui#67 (Metal layer anchored during
+/// live resize, the wobble half of the fix) — branch wobble-with-panel-20261231.
+pub const REV: &str = "809dd66c2b583fa274f6a26c0e5777d286ac86a1";
 
 /// The winit fork that egui-winit at [`REV`] is built with. Apps patch winit to exactly this.
-pub const WINIT_GIT: &str = "https://github.com/storytold/winit.git";
+pub const WINIT_GIT: &str = "https://github.com/mocenigo/winit-mine.git";
 /// The commit of [`WINIT_GIT`], including `with_tool_window`, the X11 `with_skip_taskbar` and macOS
-/// `with_panel` for egui-winit at [`REV`].
-pub const WINIT_REV: &str = "01953048495a77651eb2945abed257566fd41316";
+/// `with_panel` (winit#42) and the AppKit display-pass redraw (winit#50, the wobble half) — merge of
+/// both PR heads, branch wobble-with-panel-20261231.
+pub const WINIT_REV: &str = "ddb344d0cfdce7bb0e9c2a521e46efd0518be707";
 
 /// The egui-family packages an app takes from the fork. The workspace's `[patch.crates-io]` names
 /// [`GIT`] for the ones its own crate graph uses.
