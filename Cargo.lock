@@ -6710,7 +6710,7 @@ dependencies = [
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "bytemuck",
  "emath",
@@ -6769,7 +6769,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -6804,7 +6804,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "accesskit",
  "ahash",
@@ -6823,7 +6823,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -6831,6 +6831,7 @@ dependencies = [
  "egui",
  "epaint",
  "log",
+ "objc2-quartz-core 0.3.2",
  "profiling",
  "thiserror 2.0.21",
  "type-map",
@@ -6842,7 +6843,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -6863,7 +6864,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "bytemuck",
  "egui",
@@ -6876,7 +6877,7 @@ dependencies = [
 [[package]]
 name = "egui_kittest"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "eframe",
  "egui",
@@ -6929,7 +6930,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "bytemuck",
 ]
@@ -7002,7 +7003,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -7021,6 +7022,7 @@ dependencies = [
  "unicode-bidi",
  "unicode-general-category",
  "unicode-properties",
+ "unicode-script",
  "unicode-segmentation",
  "vello_cpu 0.2.0",
 ]
@@ -7028,7 +7030,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/storytold/egui.git?rev=3825167ffcd80f99c1c72993f084d7cd86c50ba9#3825167ffcd80f99c1c72993f084d7cd86c50ba9"
+source = "git+https://github.com/mocenigo/egui-mine.git?rev=809dd66c2b583fa274f6a26c0e5777d286ac86a1#809dd66c2b583fa274f6a26c0e5777d286ac86a1"
 dependencies = [
  "brotli 9.1.1",
  "brotli-decompressor 6.3.1",
@@ -15538,7 +15540,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/storytold/winit.git?rev=b760984a9ed185e0ad3458b5f958f03a05a4cc61#b760984a9ed185e0ad3458b5f958f03a05a4cc61"
+source = "git+https://github.com/mocenigo/winit-mine.git?rev=ddb344d0cfdce7bb0e9c2a521e46efd0518be707#ddb344d0cfdce7bb0e9c2a521e46efd0518be707"
 dependencies = [
  "ahash",
  "android-activity",
