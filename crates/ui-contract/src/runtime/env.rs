@@ -59,8 +59,10 @@ pub(crate) use tokens::TokenInputs;
 pub(crate) use tokens::root_token_resolves;
 use tokens::tokens_for;
 pub use values::EnterConfirms;
+pub use values::dialog_windows_open;
 pub use values::{
-    AltCodeKeys, AltCodePages, ArenaId, ColumnAlign, InBar, InDialogButtonRow, ListItemMotion, MotionPolicy, PaneEdge, PopupRegion, PressKeepsFocus,
+    AltCodeKeys, AltCodePages, ArenaId, ColumnAlign, DialogWindows, InBar, InDialogButtonRow, ListItemMotion, MotionPolicy, PaneEdge, PopupRegion,
+    PressKeepsFocus,
     RowPressed, Scale, ScaleChoice, WheelSpeed,
 };
 pub use view::EnvView;
