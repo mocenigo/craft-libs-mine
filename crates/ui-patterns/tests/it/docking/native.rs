@@ -771,7 +771,8 @@ fn dragging_a_native_palette_by_its_title_row_docks_it_where_the_os_moves_window
 /// Where the OS moves a dock window — dragged by its OS title bar, where the app saw no press — the move is
 /// monitored as the dock's window-unit drag (`os_move_placed` in the window body): the system pointer and button,
 /// sampled as the pass begins, start it with no press event, and the app sends the window no move of its own.
-/// The mark over the main window and the dock on the release are the later steps of this trial.
+/// The system pointer over the main window's group marks the spot, and the release the OS's drag loop consumed
+/// docks the whole window.
 #[trial]
 fn an_os_dragged_native_palette_starts_the_dock_drag_without_a_press() {
     let system = Arc::new(FakeSystem::new());
@@ -803,6 +804,24 @@ fn an_os_dragged_native_palette_starts_the_dock_drag_without_a_press() {
         "the monitored move records no placement mid-drag: {actions:?}"
     );
     assert!(drag::mark(&dock.windows.ctx).is_none(), "the pointer is still outside the main window, so no mark shows");
+    // The OS moves the window on, so the grab point lies over the main window's group: the dock marks the spot.
+    let to = OVER_GROUP - grab;
+    dock.windows.child_info(info(true, FLOAT_AT.translate(to)));
+    system.set_pointer(Some([OVER_GROUP.x, OVER_GROUP.y]));
+    for _ in 0..3 {
+        dock.frame(vec![]);
+    }
+    assert_eq!(unit(&dock), Some(DragUnit::Window(1)), "the drag runs on while the system holds the button");
+    assert!(drag::mark(&dock.windows.ctx).is_some(), "the group under the system pointer shows the drop mark");
+    // The release went to the OS's own drag loop: the first pass reading the button up commits the monitored move,
+    // the synthesized release ends the session, and the drop docks the whole window.
+    system.set_buttons_held(Some(HeldButtons::NONE));
+    let mut docked = false;
+    for _ in 0..3 {
+        docked |= docks_window(&dock.frame(vec![]).0);
+    }
+    assert!(docked, "the button's release docks the whole window");
+    assert_eq!(unit(&dock), None, "the release ends the drag");
 }
 
 /// On Windows the system's move loop moves the palette, so the window follows the pointer at the pointer's rate and
