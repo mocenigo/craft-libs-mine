@@ -75,6 +75,36 @@ fn validation_rejects_two_docks_per_side_nested_docks_empty_columns_and_bad_widt
     }
 }
 
+#[test]
+fn validation_accepts_top_and_bottom_docks_at_their_edges_and_rejects_misplaced_ones() {
+    let empty_dock = |side| Node::dock(side, Vec::new());
+    let vsplit = |first: Node<u32>, second: Node<u32>| Node::split(Axis::Y, SplitSize::Ratio(0.5), first, second);
+    // A top dock above the canvas, a bottom dock below it, each beside a start dock in either nesting, and a top
+    // dock in the top part of a side region (it still touches the top edge).
+    let accepted = [
+        vsplit(empty_dock(DockEdge::Top), tabs(&[1], 0)),
+        vsplit(tabs(&[1], 0), empty_dock(DockEdge::Bottom)),
+        hsplit(SplitSize::Ratio(0.5), empty_dock(DockEdge::Start), vsplit(empty_dock(DockEdge::Top), tabs(&[1], 0))),
+        vsplit(empty_dock(DockEdge::Top), hsplit(SplitSize::Ratio(0.5), empty_dock(DockEdge::Start), tabs(&[1], 0))),
+        hsplit(SplitSize::Ratio(0.5), tabs(&[1], 0), vsplit(empty_dock(DockEdge::Top), tabs(&[2], 0))),
+    ];
+    for root in accepted {
+        Layout::new(Some(root), Vec::new()).validate().unwrap();
+    }
+    // Two docks on one edge, a top or bottom dock as a child of a horizontal split, and a top dock at the bottom or
+    // a bottom dock at the top.
+    let rejected = [
+        vsplit(empty_dock(DockEdge::Top), empty_dock(DockEdge::Top)),
+        hsplit(SplitSize::Ratio(0.5), empty_dock(DockEdge::Top), tabs(&[1], 0)),
+        hsplit(SplitSize::Ratio(0.5), tabs(&[1], 0), empty_dock(DockEdge::Bottom)),
+        vsplit(tabs(&[1], 0), empty_dock(DockEdge::Top)),
+        vsplit(empty_dock(DockEdge::Bottom), tabs(&[1], 0)),
+    ];
+    for root in rejected {
+        assert_eq!(Layout::new(Some(root), Vec::new()).validate(), Err(DockError::InvalidPlacement));
+    }
+}
+
 /// A flyout width is validated like a column width, survives a close and restore, and is saved only when set.
 #[test]
 fn a_flyout_width_is_validated_restored_and_saved_only_when_set() {
