@@ -383,7 +383,11 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
     // A dialog opened from another window of the app comes in front of it as it appears. No window has an owner the
     // window system keeps it above, and a window that appears is not always put in front of the one it was opened
     // from: Windows left such a dialog hidden behind its opener. The end of the root pass raises it ([`raise_appeared`]).
-    let raises_on_appearance = spec.kind == WindowKind::Dialog && owner != ViewportId::ROOT && super::mounted(ctx, owner);
+    // A spec that asks for it ([`WindowSpec::raises_on_appearance`]) gets the same raise whatever its opener: a mount
+    // shown from the root window's pass (a dock's floating palette) gets no dialog's raise and stays behind the main
+    // window, where no pointer input of its own reaches it while they overlap.
+    let raises_on_appearance = spec.raises_on_appearance
+        || (spec.kind == WindowKind::Dialog && owner != ViewportId::ROOT && super::mounted(ctx, owner));
     let stood_at = PerViewport::<Record>::with(ctx, viewport, |record| {
         let stood_at = record.stood_at.replace(standing.level);
         let leveled = stood_at != Some(standing.level);

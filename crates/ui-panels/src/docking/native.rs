@@ -62,11 +62,14 @@ pub fn pixels_per_point(ctx: &Context, viewport: ViewportId) -> Option<f32> {
 }
 
 /// The window a group of panels with `specs` opens: a document window when any panel is a document, else a tool
-/// window (a palette level, no taskbar entry). An Escape nothing in it takes is the Cancel of the window the dock is in.
+/// window (a palette level, no taskbar entry). An Escape nothing in it takes is the Cancel of the window the dock is
+/// in. The window is raised in front of the main window the first pass it appears in: a palette shown from the main
+/// window's pass gets no dialog's appearance raise and would stay behind it, where no pointer input of its own
+/// reaches it while they overlap.
 pub fn spec_for(specs: &[PanelSpec]) -> WindowSpec {
     let document = specs.iter().any(|spec| spec.window_kind == WindowKind::Document);
     let spec = if document { WindowSpec::document() } else { WindowSpec::tool() };
-    spec.hands_on_cancel(true)
+    spec.hands_on_cancel(true).raises_on_appearance(true)
 }
 
 /// The rect in the main window's points of `desktop`, a rect in desktop points: where a window at `desktop` would sit

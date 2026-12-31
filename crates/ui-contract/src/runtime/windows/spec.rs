@@ -169,6 +169,11 @@ pub struct WindowSpec {
     /// is marked as belonging to the main window, which window managers keep it above. It then stays in front of its
     /// owner while a dialog is open and while another app is active.
     pub owned: bool,
+    /// Whether the window is raised in front of the window it was opened from the first pass it appears in. A
+    /// window the window system does not put in front of its opener stays behind it and gets no pointer input of
+    /// its own while they overlap; a mount whose opener is the root window (a dock's floating palette, shown from
+    /// the main window's pass) gets no [`WindowKind::Dialog`]'s appearance raise and asks for it here.
+    pub raises_on_appearance: bool,
 }
 
 impl WindowSpec {
@@ -217,6 +222,7 @@ impl WindowSpec {
             over_full_screen: false,
             transparent: false,
             owned: false,
+            raises_on_appearance: false,
         }
     }
 
@@ -284,6 +290,14 @@ impl WindowSpec {
     #[must_use]
     pub fn hands_on_cancel(mut self, hands_on_cancel: bool) -> Self {
         self.hands_on_cancel = hands_on_cancel;
+        self
+    }
+
+    /// Sets whether the window is raised in front of its opener the first pass it appears in, for a window the
+    /// system does not raise on its own ([`raises_on_appearance`](Self::raises_on_appearance)).
+    #[must_use]
+    pub fn raises_on_appearance(mut self, raises: bool) -> Self {
+        self.raises_on_appearance = raises;
         self
     }
 
