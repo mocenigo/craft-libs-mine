@@ -231,33 +231,42 @@ impl<P: Clone + Eq + Hash> DockPlacement<P> {
     /// | Anchor in | `Center` | `Top`, `Bottom` | `Start`, `End` |
     /// |---|---|---|---|
     /// | the split tree | [`DockPlacement::Split`] | `Split` | `Split` |
-    /// | a dock column | `Split(Center)` (join as tabs) | [`DockPlacement::Group`] above or below | [`DockPlacement::Column`] on that side |
+    /// | a start or end dock column | `Split(Center)` (join as tabs) | [`DockPlacement::Group`] above or below | [`DockPlacement::Column`] on that side |
+    /// | a top or bottom dock column | `Split(Center)` (join as tabs) | refused ([`DockError::InvalidPlacement`]) | [`DockPlacement::Column`] before or after |
     /// | a floating window | `Split(Center)` (join as tabs) | `Group` above or below | refused ([`DockError::InvalidPlacement`]) |
     ///
     /// A floating window is one column, so nothing goes beside it. A start or end dock's `Column { after }` counts
-    /// from its window edge inwards; a top or bottom dock's columns lie side by side along the edge in reading
-    /// order. This picks `after` so the new column lands on the side of the anchor's column.
+    /// from its window edge inwards; a top or bottom dock's slices lie side by side along the edge in reading order
+    /// and its band has no room above or below a slice. This picks `after` so the new column lands on the side of
+    /// the anchor's column.
     pub fn for_zone(layout: &Layout<P>, anchor: &P, side: DockSide) -> Result<Self, DockError> {
         let place = layout.place(anchor).ok_or(DockError::MissingTarget)?;
         Ok(match (place, side) {
             (PanelPlace::Node(_), side) | (_, side @ DockSide::Center) => DockPlacement::Split(side),
-            (PanelPlace::Dock { .. } | PanelPlace::Floating { .. }, DockSide::Top | DockSide::Bottom) => {
-                DockPlacement::Group { below: side == DockSide::Bottom, height: None }
-            }
+            (PanelPlace::Floating { .. }, DockSide::Top | DockSide::Bottom) => DockPlacement::Group { below: side == DockSide::Bottom, height: None },
             (PanelPlace::Floating { .. }, _) => return Err(DockError::InvalidPlacement),
             (PanelPlace::Dock { path, .. }, _) => {
                 let edge = match layout.root.as_ref().and_then(|root| node_at(root, &path)) {
                     Some(Node::Dock { side, .. }) => *side,
                     _ => return Err(DockError::MissingTarget),
                 };
-                // `after` is away from the window edge for a start or end dock, whose columns count from the edge
-                // inwards; the columns of a top or bottom dock lie side by side along the edge in reading order, so
-                // `after` is simply towards the end.
-                let after = match edge {
-                    DockEdge::Start | DockEdge::End => (side == DockSide::End) == (edge == DockEdge::Start),
-                    DockEdge::Top | DockEdge::Bottom => side == DockSide::End,
-                };
-                DockPlacement::Column { after }
+                if edge.is_horizontal() {
+                    // The slices of a top or bottom dock lie side by side along the edge, and the band has no room
+                    // above or below a slice, so only the reading-order sides place a column beside the anchor's.
+                    match side {
+                        DockSide::Start => DockPlacement::Column { after: false },
+                        DockSide::End => DockPlacement::Column { after: true },
+                        DockSide::Top | DockSide::Bottom | DockSide::Center => return Err(DockError::InvalidPlacement),
+                    }
+                } else {
+                    match side {
+                        DockSide::Top | DockSide::Bottom => DockPlacement::Group { below: side == DockSide::Bottom, height: None },
+                        _ => {
+                            // `after` is away from the window edge: towards the end for a start dock.
+                            DockPlacement::Column { after: (side == DockSide::End) == (edge == DockEdge::Start) }
+                        }
+                    }
+                }
             }
         })
     }
@@ -408,6 +417,15 @@ impl<P> Moving<P> {
     /// expanded when it is part of a collapsed one.
     pub(super) fn into_column(self, width: Option<f32>) -> Column<P> {
         Column { width: self.column.width.or(width), iconic: self.column.iconic && !self.part, ..self.column }
+    }
+
+    /// The columns a move into a top or bottom dock makes: one per group, side by side along the edge, each carrying
+    /// the moving column's state and `width` points wide unless it brings a width. A horizontal band stacks nothing
+    /// vertically, so a column that arrives with several groups spreads them into one slice each.
+    pub(super) fn spread(self, width: Option<f32>) -> Vec<Column<P>> {
+        let Moving { column, part, .. } = self;
+        let (width, iconic, iconic_width, steps) = (column.width.or(width), column.iconic && !part, column.iconic_width, column.steps);
+        column.groups.into_iter().map(|group| Column { groups: vec![group], width, iconic, iconic_width, steps }).collect()
     }
 }
 
