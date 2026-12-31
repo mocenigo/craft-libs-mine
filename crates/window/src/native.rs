@@ -390,6 +390,21 @@ impl NativeWindow {
         }
     }
 
+    /// Disables (dims) the miniaturize and zoom buttons of a modal window, or re-enables them: on macOS the yellow
+    /// and green lights of a window that blocks the app. Returns whether the platform applied it; elsewhere a
+    /// modal window has no lights of its own to dim.
+    pub fn set_modal_lights(&self, modal: bool) -> bool {
+        #[cfg(windows)]
+        {
+            let _ = modal;
+            false
+        }
+        #[cfg(not(windows))]
+        {
+            crate::mac::set_modal_lights(&self.title, modal)
+        }
+    }
+
     /// Keeps an undecorated window (one the app draws the frame of) borderless: on Windows, takes off the caption and
     /// border styles winit gives it when the renderer is unknown or uses OpenGL, where some systems still reserve
     /// them for the window surface so the content draws offset from the pointer. The caption stays only when the app
