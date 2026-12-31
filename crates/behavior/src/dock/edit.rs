@@ -559,16 +559,17 @@ impl<P: Clone + Eq + Hash> Layout<P> {
                 Ok(())
             }
             Target::NewDock { side } => {
+                // A top or bottom dock takes one slice per group, side by side along the edge.
+                let columns = if side.is_horizontal() { moving.spread(None) } else { vec![moving.into_column(None)] };
                 if let Some(path) = self.dock_path(side) {
-                    let columns = self.columns_mut(&path).ok_or(DockError::MissingTarget)?;
-                    if !columns.is_empty() {
+                    let existing = self.columns_mut(&path).ok_or(DockError::MissingTarget)?;
+                    if !existing.is_empty() {
                         return Err(DockError::InvalidPlacement);
                     }
-                    columns.push(moving.into_column(None));
+                    existing.extend(columns);
                     return Ok(());
                 }
-                let column = moving.into_column(None);
-                self.add_dock(side, column);
+                self.add_dock(side, columns);
                 Ok(())
             }
             Target::At { anchor, placement } => {
@@ -608,6 +609,18 @@ impl<P: Clone + Eq + Hash> Layout<P> {
                         }
                         if height.is_some() {
                             moving.column.groups.iter_mut().for_each(|group| group.height = height);
+                        }
+                        // A group placed above or below a slice of a top or bottom dock becomes a slice beside it:
+                        // the band has no room to stack in.
+                        if let PanelPlace::Dock { path, column, .. } = &place
+                            && let Some(Node::Dock { side, .. }) = self.root.as_ref().and_then(|root| node_at(root, path))
+                            && side.is_horizontal()
+                        {
+                            let columns = self.columns_mut(path).ok_or(DockError::MissingTarget)?;
+                            let width = columns.get(*column).and_then(|c| c.width);
+                            let index = (column + usize::from(below)).min(columns.len());
+                            columns.splice(index..index, moving.spread(width));
+                            return Ok(());
                         }
                         let index = place.group_index().ok_or(DockError::InvalidPlacement)?;
                         let column = self.column_mut(&place).ok_or(DockError::MissingTarget)?;
@@ -652,10 +665,18 @@ impl<P: Clone + Eq + Hash> Layout<P> {
                     }
                     DockPlacement::Column { after } => {
                         let PanelPlace::Dock { path, column, .. } = &place else { return Err(DockError::InvalidPlacement) };
+                        let horizontal = matches!(
+                            self.root.as_ref().and_then(|root| node_at(root, path)),
+                            Some(Node::Dock { side, .. }) if side.is_horizontal()
+                        );
                         let columns = self.columns_mut(path).ok_or(DockError::MissingTarget)?;
                         let width = columns.get(*column).and_then(|c| c.width);
                         let index = (column + usize::from(after)).min(columns.len());
-                        columns.insert(index, moving.into_column(width));
+                        if horizontal {
+                            columns.splice(index..index, moving.spread(width));
+                        } else {
+                            columns.insert(index, moving.into_column(width));
+                        }
                         Ok(())
                     }
                 }
@@ -692,7 +713,20 @@ impl<P: Clone + Eq + Hash> Layout<P> {
     }
 
     /// Adds the moving groups as the innermost column of the dock on `side`, or as a new dock where there is none.
+    /// Adds the moving groups as the innermost column of the dock on `side`, or as a new dock where there is none.
+    /// A top or bottom dock takes one slice per group, side by side along the edge.
     fn add_inner_column(&mut self, side: DockEdge, moving: Moving<P>) {
+        if side.is_horizontal() {
+            if let Some(path) = self.dock_path(side)
+                && let Some(columns) = self.columns_mut(&path)
+            {
+                let width = columns.last().and_then(|column| column.width);
+                columns.extend(moving.spread(width));
+                return;
+            }
+            self.add_dock(side, moving.spread(None));
+            return;
+        }
         if let Some(path) = self.dock_path(side)
             && let Some(columns) = self.columns_mut(&path)
         {
@@ -700,15 +734,15 @@ impl<P: Clone + Eq + Hash> Layout<P> {
             columns.push(moving.into_column(width));
             return;
         }
-        self.add_dock(side, moving.into_column(None));
+        self.add_dock(side, vec![moving.into_column(None)]);
     }
 
     /// Wrap the root in a split along the dock's edge axis with a new dock on `side`. A start or end dock is laid
     /// out from its columns' widths, so its split's size is a placeholder; a top or bottom dock's split size is its
     /// band height, which starts at a quarter of the room (three quarters for a bottom dock, which takes the second
     /// child's share) until the user drags the divider.
-    pub(super) fn add_dock(&mut self, side: DockEdge, column: Column<P>) {
-        let dock = Node::Dock { side, columns: vec![column] };
+    pub(super) fn add_dock(&mut self, side: DockEdge, columns: Vec<Column<P>>) {
+        let dock = Node::Dock { side, columns };
         self.root = Some(match self.root.take() {
             None => dock,
             Some(root) => {

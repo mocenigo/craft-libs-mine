@@ -844,6 +844,45 @@ fn a_new_dock_on_the_top_or_bottom_edge_wraps_the_root_in_a_vertical_split() {
     bottom.validate().unwrap();
 }
 
+/// A move into a top or bottom dock spreads its groups into one slice each, side by side along the edge; a group
+/// placed above or below a slice becomes a slice beside it, and the band refuses top and bottom drop sides. A side
+/// dock keeps a moving column whole.
+#[test]
+fn a_move_into_a_top_dock_spreads_its_groups_into_slices_side_by_side() {
+    // A floating window with two stacked groups docks to the top edge as two slices.
+    let mut layout = docked();
+    layout.apply(Action::move_window(6, Target::new_dock(DockEdge::Top))).unwrap();
+    let path = layout.dock_path(DockEdge::Top).unwrap();
+    let Some(Node::Dock { columns, .. }) = node_at(layout.root.as_ref().unwrap(), &path) else { panic!("{layout:?}") };
+    assert_eq!(columns.len(), 2, "one slice per group: {layout:?}");
+    assert!(columns.iter().all(|column| column.groups.len() == 1), "{layout:?}");
+    assert_eq!(columns[0].panels().collect::<Vec<_>>(), [&6, &7]);
+    assert_eq!(columns[1].panels().collect::<Vec<_>>(), [&8]);
+    layout.validate().unwrap();
+
+    // A drop beside a slice takes a column before or after it; the band refuses top and bottom sides.
+    assert_eq!(DockPlacement::for_zone(&layout, &6, DockSide::Start).unwrap(), DockPlacement::column(false));
+    assert_eq!(DockPlacement::for_zone(&layout, &6, DockSide::End).unwrap(), DockPlacement::column(true));
+    assert_eq!(DockPlacement::for_zone(&layout, &6, DockSide::Top), Err(DockError::InvalidPlacement));
+    assert_eq!(DockPlacement::for_zone(&layout, &6, DockSide::Bottom), Err(DockError::InvalidPlacement));
+
+    // A group placed below a slice becomes a slice beside it.
+    layout.apply(Action::move_panel(11, Target::at(6, DockPlacement::group(true, None)))).unwrap();
+    let Some(Node::Dock { columns, .. }) = node_at(layout.root.as_ref().unwrap(), &path) else { panic!("{layout:?}") };
+    assert_eq!(columns.len(), 3, "{layout:?}");
+    assert!(matches!(layout.place(&11), Some(PanelPlace::Dock { column: 1, .. })), "{layout:?}");
+    layout.validate().unwrap();
+
+    // A side dock keeps a moving column whole.
+    let mut side = docked();
+    side.apply(Action::move_window(6, Target::new_dock(DockEdge::Start))).unwrap();
+    let path = side.dock_path(DockEdge::Start).unwrap();
+    let Some(Node::Dock { columns, .. }) = node_at(side.root.as_ref().unwrap(), &path) else { panic!("{side:?}") };
+    assert_eq!(columns.len(), 1, "a side dock keeps the column whole: {side:?}");
+    assert_eq!(columns[0].groups.len(), 2);
+    side.validate().unwrap();
+}
+
 /// A column at the theme's width moved to the side edge it stands at keeps that width instead of its neighbour's.
 #[test]
 fn a_column_moved_to_its_own_side_edge_keeps_its_width() {
