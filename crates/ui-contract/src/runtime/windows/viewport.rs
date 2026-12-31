@@ -232,7 +232,12 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
     // A window replaced in this pass gets no opacity change: until `show_immediate` replaces it, a lookup would find and
     // keep the old window. A palette that yields to a popup in that pass hides instead.
     let transparent = os == Os::Windows && !recreated && set_popup_opacity(ctx, viewport, yields_to_popup && !spec.passes_pointer);
-    let hidden = !standing.shown || (popup && !transparent) || yields_to_modal || owner_minimized;
+    // On macOS a palette hides while the app is away: it disappears when the app is not the frontmost one, as a
+    // floating panel does, and comes back as the app is active again. A dialog does not hide in the background, and
+    // neither does a document window. Elsewhere a palette keeps its place — on Windows an owned tool window stays in
+    // front of its owner while another app is active — and drops its level only, as the tests record.
+    let hidden = !standing.shown || (popup && !transparent) || yields_to_modal || owner_minimized
+        || (os == Os::Mac && spec.kind == WindowKind::Tool && away);
     let newly = PerViewport::<Record>::with(ctx, viewport, |record| {
         record.awaiting_first_paint |= recheck_modal;
         let before = std::mem::replace(&mut record.lowered, standing.lowered);

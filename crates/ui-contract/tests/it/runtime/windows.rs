@@ -14197,13 +14197,16 @@ fn a_menu_above_a_palette_leaves_the_desktop_while_the_app_is_away() {
             for _ in 0..frames {
                 let out = bed.frame(vec![]);
                 shown = MenuUnderPalette::palette_shown(&out, shown);
-                assert!(shown, "{os:?}: the palette stays shown while the app is away");
+                // On macOS a palette hides while the app is away, as the owner's rules have it; elsewhere it stays
+                // shown and drops its level only.
+                assert!(shown || os == Os::Mac, "{os:?}: the palette stays shown while the app is away");
                 last = Some(out);
             }
             last.expect("a frame ran")
         };
         away(gone_within);
         let out = away(1);
+        assert_eq!(shown, os != Os::Mac, "{os:?}: the palette hides on macOS while the app is away, stays shown elsewhere");
         assert!(MenuUnderPalette::lifted(&out).is_none(), "{os:?}: the menu's window goes with the app's focus");
         assert!(texts_of(&out, ViewportId::ROOT).iter().any(|(text, _)| text == "Item"), "{os:?}: the menu stays open in the main window");
         assert!(bed.closed.borrow().is_empty(), "{os:?}: nothing closed the menu");
