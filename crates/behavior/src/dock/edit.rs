@@ -639,18 +639,26 @@ impl<P: Clone + Eq + Hash> Layout<P> {
     }
 
     /// The dock edge that the `zone` side of the edge area at `path` ([`Self::edge_path`]) lies against: no frame stands
-    /// between them. `None` for the top and bottom.
+    /// between them. The walk constrains the splits along the edge's axis (a horizontal split cannot stand between a
+    /// start or end edge area and its window edge, a vertical one between a top or bottom area and its edge); splits
+    /// along the other axis and splits holding a dock do not block the edge.
     fn edge_dock(&self, zone: DockSide, path: &[bool]) -> Option<DockEdge> {
         let edge = match zone {
             DockSide::Start => DockEdge::Start,
             DockSide::End => DockEdge::End,
-            _ => return None,
+            DockSide::Top => DockEdge::Top,
+            DockSide::Bottom => DockEdge::Bottom,
+            DockSide::Center => return None,
         };
         let mut node = self.root.as_ref()?;
         for &second_side in path {
             let Node::Split { axis, first, second, .. } = node else { return None };
             let docks = matches!(**first, Node::Dock { .. }) || matches!(**second, Node::Dock { .. });
-            if *axis == Axis::X && !docks && second_side != (edge == DockEdge::End) {
+            let towards_edge = match edge {
+                DockEdge::Start | DockEdge::Top => !second_side,
+                DockEdge::End | DockEdge::Bottom => second_side,
+            };
+            if *axis == edge.axis() && !docks && !towards_edge {
                 return None;
             }
             node = if second_side { second } else { first };
@@ -670,8 +678,10 @@ impl<P: Clone + Eq + Hash> Layout<P> {
         self.add_dock(side, moving.into_column(None));
     }
 
-    /// Wrap the root in a horizontal split with a new dock on `side`. A dock is laid out from its
-    /// columns' widths, so the split's size is a placeholder.
+    /// Wrap the root in a split along the dock's edge axis with a new dock on `side`. A start or end dock is laid
+    /// out from its columns' widths, so its split's size is a placeholder; a top or bottom dock's split size is its
+    /// band height, which starts at a quarter of the room (three quarters for a bottom dock, which takes the second
+    /// child's share) until the user drags the divider.
     pub(super) fn add_dock(&mut self, side: DockEdge, column: Column<P>) {
         let dock = Node::Dock { side, columns: vec![column] };
         self.root = Some(match self.root.take() {
@@ -680,8 +690,10 @@ impl<P: Clone + Eq + Hash> Layout<P> {
                 let (first, second, size) = match side {
                     DockEdge::Start => (dock, root, SplitSize::Ratio(0.25)),
                     DockEdge::End => (root, dock, SplitSize::Ratio(0.75)),
+                    DockEdge::Top => (dock, root, SplitSize::Ratio(0.25)),
+                    DockEdge::Bottom => (root, dock, SplitSize::Ratio(0.75)),
                 };
-                Node::Split { axis: Axis::X, size, first: Box::new(first), second: Box::new(second) }
+                Node::Split { axis: side.axis(), size, first: Box::new(first), second: Box::new(second) }
             }
         });
     }

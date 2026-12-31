@@ -728,8 +728,9 @@ fn a_panel_that_docks_only_in_columns_never_lands_in_a_frame() {
 }
 
 /// Panels with `side_edge_columns` dropped at a side edge of the docked area take a dock column (photocraft#28295): the
-/// innermost of that edge's dock, or a new dock where the edge has none, outside a row below the canvas. It collapses
-/// to icons, closes and comes back as one. Without the permission, at the top and bottom, and where a frame stands
+/// innermost of that edge's dock, or a new dock where the edge has none, outside a row below the canvas. Top and
+/// bottom edge drops make a dock column on that edge as well. It collapses
+/// to icons, closes and comes back as one. Without the permission, and where a frame stands
 /// between the canvas and the dock, the drop still adds a frame.
 #[test]
 fn a_side_edge_drop_makes_a_dock_column_for_panels_that_ask_for_one() {
@@ -762,10 +763,16 @@ fn a_side_edge_drop_makes_a_dock_column_for_panels_that_ask_for_one() {
     workspace.apply(Action::open(5, None), false, policy).unwrap();
     assert_eq!(workspace.layout(), &kept, "it comes back to its column");
 
-    for (panel, side) in [(8, DockSide::Start), (6, DockSide::Bottom), (6, DockSide::Top)] {
-        let mut framed = docked();
-        framed.apply_with_permissions(edge(panel, side), policy).unwrap();
-        assert!(node(&framed, panel), "{panel} at {side:?}: {framed:?}");
+    // Without the permission the drop still adds a frame.
+    let mut framed = docked();
+    framed.apply_with_permissions(edge(8, DockSide::Start), policy).unwrap();
+    assert!(node(&framed, 8), "8 at Start: {framed:?}");
+    // With it, a top or bottom edge drop makes a dock column on that edge too.
+    for (panel, side, on) in [(6, DockSide::Bottom, DockEdge::Bottom), (6, DockSide::Top, DockEdge::Top)] {
+        let mut column = docked();
+        column.apply_with_permissions(edge(panel, side), policy).unwrap();
+        assert!(matches!(column.place(&panel), Some(PanelPlace::Dock { .. })), "{panel} at {side:?}: {column:?}");
+        assert!(column.dock_path(on).is_some(), "{panel} at {side:?} makes a dock on {on:?}: {column:?}");
     }
 
     // A layout saved with a frame beside the canvas: the edge between them keeps adding frames, the other makes a column.
@@ -777,6 +784,38 @@ fn a_side_edge_drop_makes_a_dock_column_for_panels_that_ask_for_one() {
     assert!(node(&inside, 6), "{inside:?}");
     old.apply_with_permissions(edge(6, DockSide::End), policy).unwrap();
     assert!(!node(&old, 6) && node(&old, 5), "{old:?}");
+}
+
+/// A new dock on the top or bottom edge wraps the root in a vertical split, and a drop beside a group in a top dock
+/// takes a column along the edge.
+#[test]
+fn a_new_dock_on_the_top_or_bottom_edge_wraps_the_root_in_a_vertical_split() {
+    let mut layout = docked();
+    let old_root = layout.root.clone();
+    layout.apply(Action::move_panel(8, Target::new_dock(DockEdge::Top))).unwrap();
+    let Some(Node::Split { axis: Axis::Y, first, second, .. }) = &layout.root else { panic!("{layout:?}") };
+    assert!(matches!(**first, Node::Dock { side: DockEdge::Top, .. }), "{layout:?}");
+    assert_eq!(Some(&**second), old_root.as_ref());
+    assert_eq!(layout.dock_path(DockEdge::Top), Some(vec![false]));
+    assert!(matches!(layout.place(&8), Some(PanelPlace::Dock { column: 0, group: 0, .. })));
+    layout.validate().unwrap();
+
+    // A drop on the end side of a group in the top dock takes a column after it along the edge, on the start side
+    // the column before it.
+    assert_eq!(DockPlacement::for_zone(&layout, &8, DockSide::End).unwrap(), DockPlacement::column(true));
+    assert_eq!(DockPlacement::for_zone(&layout, &8, DockSide::Start).unwrap(), DockPlacement::column(false));
+    layout.apply(Action::move_panel(11, Target::at(8, DockPlacement::column(true)))).unwrap();
+    assert!(matches!(layout.place(&11), Some(PanelPlace::Dock { column: 1, .. })), "{layout:?}");
+    assert_eq!(layout.dock_path(DockEdge::Top), Some(vec![false]));
+    layout.validate().unwrap();
+
+    // The same at the bottom edge, where the dock takes the second child of the vertical split.
+    let mut bottom = docked();
+    bottom.apply(Action::move_panel(8, Target::new_dock(DockEdge::Bottom))).unwrap();
+    let Some(Node::Split { axis: Axis::Y, second, .. }) = &bottom.root else { panic!("{bottom:?}") };
+    assert!(matches!(**second, Node::Dock { side: DockEdge::Bottom, .. }), "{bottom:?}");
+    assert_eq!(bottom.dock_path(DockEdge::Bottom), Some(vec![true]));
+    bottom.validate().unwrap();
 }
 
 /// A column at the theme's width moved to the side edge it stands at keeps that width instead of its neighbour's.

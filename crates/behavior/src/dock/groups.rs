@@ -4,11 +4,14 @@ use std::hash::Hash;
 
 use emath::Rect;
 
+use crate::flow::Axis;
+
 use super::{DockSide, action::DockPlacement, edit::node_at, layout::Layout, node::Node, policy::DockError};
 
-/// The window edge a [`Node::Dock`] sits on, in reading order so right-to-left interfaces
-/// mirror. `Start` is the edge of a horizontal split's first child; the renderer maps it to a physical edge from
-/// the layout direction.
+/// The window edge a [`Node::Dock`] sits on. `Start` and `End` are in reading order so right-to-left interfaces
+/// mirror (`Start` is the left edge in a left-to-right layout); `Top` and `Bottom` are physical and never mirror.
+/// A dock is a child of a split along its edge's axis — a horizontal split for `Start`/`End`, a vertical one for
+/// `Top`/`Bottom` — and touches that window edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum DockEdge {
@@ -16,6 +19,26 @@ pub enum DockEdge {
     Start,
     /// The last edge in reading order (right in a left-to-right layout).
     End,
+    /// The top edge.
+    Top,
+    /// The bottom edge.
+    Bottom,
+}
+
+impl DockEdge {
+    /// The axis of the split a dock on this edge is a child of: the split that carves the dock's extent from its
+    /// sibling.
+    pub const fn axis(self) -> Axis {
+        match self {
+            DockEdge::Start | DockEdge::End => Axis::X,
+            DockEdge::Top | DockEdge::Bottom => Axis::Y,
+        }
+    }
+
+    /// Whether this edge is a physical top or bottom edge (as opposed to a reading-order start or end edge).
+    pub const fn is_horizontal(self) -> bool {
+        matches!(self, DockEdge::Top | DockEdge::Bottom)
+    }
 }
 
 /// Tabs that move, minimize and size together in a column, docked or floating.
@@ -181,7 +204,7 @@ pub enum Target<P> {
         placement: DockPlacement<P>,
     },
     /// A new dock on an edge that has none (or an empty one). The root becomes the other side
-    /// of a horizontal split.
+    /// of a split along the edge's axis.
     #[non_exhaustive]
     NewDock {
         /// The edge to put the dock on.
@@ -211,9 +234,9 @@ impl<P: Clone + Eq + Hash> DockPlacement<P> {
     /// | a dock column | `Split(Center)` (join as tabs) | [`DockPlacement::Group`] above or below | [`DockPlacement::Column`] on that side |
     /// | a floating window | `Split(Center)` (join as tabs) | `Group` above or below | refused ([`DockError::InvalidPlacement`]) |
     ///
-    /// A floating window is one column, so nothing goes beside it. A dock's `Column { after }` counts from its
-    /// window edge, which is the dock's [`DockEdge`] in reading order; this picks `after` so the new column lands on
-    /// the side of the anchor's column.
+    /// A floating window is one column, so nothing goes beside it. A start or end dock's `Column { after }` counts
+    /// from its window edge inwards; a top or bottom dock's columns lie side by side along the edge in reading
+    /// order. This picks `after` so the new column lands on the side of the anchor's column.
     pub fn for_zone(layout: &Layout<P>, anchor: &P, side: DockSide) -> Result<Self, DockError> {
         let place = layout.place(anchor).ok_or(DockError::MissingTarget)?;
         Ok(match (place, side) {
@@ -227,8 +250,14 @@ impl<P: Clone + Eq + Hash> DockPlacement<P> {
                     Some(Node::Dock { side, .. }) => *side,
                     _ => return Err(DockError::MissingTarget),
                 };
-                // `after` is away from the window edge: towards the end for a start dock.
-                DockPlacement::Column { after: (side == DockSide::End) == (edge == DockEdge::Start) }
+                // `after` is away from the window edge for a start or end dock, whose columns count from the edge
+                // inwards; the columns of a top or bottom dock lie side by side along the edge in reading order, so
+                // `after` is simply towards the end.
+                let after = match edge {
+                    DockEdge::Start | DockEdge::End => (side == DockSide::End) == (edge == DockEdge::Start),
+                    DockEdge::Top | DockEdge::Bottom => side == DockSide::End,
+                };
+                DockPlacement::Column { after }
             }
         })
     }
