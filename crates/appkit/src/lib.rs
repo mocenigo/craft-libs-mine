@@ -23,6 +23,7 @@ pub mod drag_out;
 pub mod fonts;
 pub mod save_panel;
 pub mod tablet;
+pub mod utility_drag;
 
 /// Calls `on_change(true)` when a menu begins tracking (`NSMenuDidBeginTrackingNotification`) and `on_change(false)`
 /// when it ends (`NSMenuDidEndTrackingNotification`), from the thread that posts the notification. Observes once
