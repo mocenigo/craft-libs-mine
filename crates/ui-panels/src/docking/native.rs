@@ -65,10 +65,7 @@ pub fn pixels_per_point(ctx: &Context, viewport: ViewportId) -> Option<f32> {
 /// window (a palette level, no taskbar entry). An Escape nothing in it takes is the Cancel of the window the dock is in.
 pub fn spec_for(specs: &[PanelSpec]) -> WindowSpec {
     let document = specs.iter().any(|spec| spec.window_kind == WindowKind::Document);
-    // TEMP experiment (revert after float-input diagnosis): mount floats with the dialog spec shape,
-    // which is proven to receive pointer input while overlapping the main window.
-    let _ = document;
-    let spec = WindowSpec::dialog();
+    let spec = if document { WindowSpec::document() } else { WindowSpec::tool() };
     spec.hands_on_cancel(true)
 }
 
