@@ -317,6 +317,18 @@ pub(super) fn native_of(ctx: &Context, viewport: ViewportId) -> Option<NativeWin
     found
 }
 
+/// Dims the miniaturize and zoom lights of the app-modal `viewport`'s window on macOS: a window that blocks the
+/// app is neither minimized nor zoomed while it is (the owner's rules). Idempotent, run for each root pass the
+/// modal stands; a window that stops being modal closes, and a later one dims its own. Does nothing elsewhere.
+pub(super) fn dim_modal_lights(ctx: &Context, modal: ViewportId) {
+    if os_of(ctx) != Os::Mac {
+        return;
+    }
+    if let Some(native) = native_of(ctx, modal) {
+        native.set_modal_lights(true);
+    }
+}
+
 /// Routes the Windows hit test of `viewport`'s window to its hit sink, once, when the OS window exists and the app
 /// draws its frame. A platform without the routing leaves the sink uninstalled, so the app moves and resizes the
 /// window itself.

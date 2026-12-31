@@ -266,6 +266,39 @@ pub fn order_front_without_activating() -> bool {
     }
 }
 
+/// Disables (and so dims) or re-enables the miniaturize and zoom buttons of the AppKit windows titled `title`:
+/// the yellow and green lights of a modal window, which cannot be minimized or zoomed while it blocks the app. The
+/// red close light is left as it is. egui has no viewport command for the caption buttons, so this goes to AppKit;
+/// as [`set_opacity`], the window is found by title. Returns whether a window was found. Does nothing off macOS.
+pub fn set_modal_lights(title: &str, modal: bool) -> bool {
+    #[cfg(all(feature = "appkit", target_os = "macos"))]
+    {
+        use objc2::MainThreadMarker;
+        use objc2_app_kit::{NSApplication, NSWindowButton};
+        use objc2_foundation::NSString;
+
+        let Some(mtm) = MainThreadMarker::new() else { return false };
+        let title = NSString::from_str(title);
+        let mut found = false;
+        for window in NSApplication::sharedApplication(mtm).windows().iter() {
+            if window.title().isEqualToString(&title) {
+                found = true;
+                for button in [NSWindowButton::MiniaturizeButton, NSWindowButton::ZoomButton] {
+                    if let Some(button) = window.standardWindowButton(button) {
+                        button.setEnabled(!modal);
+                    }
+                }
+            }
+        }
+        found
+    }
+    #[cfg(not(all(feature = "appkit", target_os = "macos")))]
+    {
+        let _ = (title, modal);
+        false
+    }
+}
+
 /// Sets the opacity (1 is opaque) of the AppKit windows titled `title`. egui has no viewport command for it, so this
 /// goes to AppKit, which fades content, corners and shadow together. A window's native handle is a raw
 /// `NSView` pointer and turning that into an `NSWindow` needs `unsafe`, so the window is found by title; two

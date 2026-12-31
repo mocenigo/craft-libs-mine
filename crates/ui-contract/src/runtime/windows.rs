@@ -2887,6 +2887,11 @@ fn follow_activity(ctx: &Context) -> bool {
     viewport::settle_focus_returns(ctx, &windows, viewport::Settling { open: &open_now, ran: &immediate });
     let top_modal = overlay::app_modal_with_opened_among(ctx, open.clone());
     let modal = top_modal.map(|(viewport, _)| viewport);
+    // The app-modal window's own caption follows its state on macOS: its yellow and green lights dim, and with
+    // them go the minimize and zoom they actuate, while it blocks the app.
+    if let Some(modal) = modal {
+        native::dim_modal_lights(ctx, modal);
+    }
     // A windowless root is never minimized: the app is minimized when every document window is.
     let minimized = if root::windowless(ctx) {
         let documents: Vec<bool> = windows
