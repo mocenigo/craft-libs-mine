@@ -309,6 +309,8 @@ fn spot_action<P: Clone + Eq + Hash>(
             let edge = match side {
                 DockSide::Start => DockEdge::Start,
                 DockSide::End => DockEdge::End,
+                DockSide::Top => DockEdge::Top,
+                DockSide::Bottom => DockEdge::Bottom,
                 _ => return None,
             };
             Some(to_target(unit, Target::new_dock(edge)))

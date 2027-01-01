@@ -499,7 +499,7 @@ pub enum DockSpot<P> {
         /// A panel of the row below it.
         below: P,
     },
-    /// A new dock along the docked area's start or end edge.
+    /// A new dock along a docked area edge that holds none, where `new_dock_edges` names the side.
     NewDock(DockSide),
     /// A rect that takes no drop and hides the spots registered before it, such as a canvas that takes none.
     Blocked,

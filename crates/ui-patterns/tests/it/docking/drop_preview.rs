@@ -5,7 +5,7 @@ use craft_behavior::Axis;
 use craft_behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
 use craft_ui::contract::{Bind, BodyCx, PlainData, Role, Tracked};
 use craft_ui::docking::{
-    DockConfig, DockPanels, DockSizes, DragUnit, FloatSpace, GroupAt, GroupDrag, PanelSpec, PanelSpecs, WindowColumn, float_drop,
+    DockConfig, DockPanels, DockSides, DockSizes, DragUnit, FloatSpace, GroupAt, GroupDrag, PanelSpec, PanelSpecs, WindowColumn, float_drop,
 };
 use craft_ui::patterns::dock::DockArea;
 use craft_ui::runtime::drag::{self, DropMark};
@@ -227,6 +227,21 @@ fn a_tab_drag_names_its_panel_inside_the_drop_region_and_not_by_the_pointer() {
     }
     bed.fixture.frame(vec![release(to)]);
     bed.fixture.settle();
+}
+
+/// With `new_dock_edges` naming the top edge, a drop at the layout's top edge makes a new dock there instead of the
+/// full-width row the edge takes by default.
+#[trial]
+fn a_drop_at_the_top_edge_makes_a_top_dock_where_new_dock_edges_names_it() {
+    let config = DockConfig::default().new_dock_edges(DockSides::ALL);
+    let mut bed = bed_in(ROOM, Layout::new(Some(row()), Vec::new()), Numbered, config);
+    let area = group_rect(&bed, 1).union(group_rect(&bed, 3));
+    let target = tab(&bed, 3);
+    drop_tab(&mut bed, 1, Pos2::new(target.right() + 20.0, area.top() + 1.0));
+    let layout = bed.workspace.borrow().layout().clone();
+    assert!(layout.dock_path(DockEdge::Top).is_some(), "a drop at the top edge makes a top dock: {layout:?}");
+    assert!(matches!(layout.place(&1), Some(craft_behavior::dock::PanelPlace::Dock { .. })), "the panel docked: {layout:?}");
+    assert!(matches!(layout.place(&2), Some(craft_behavior::dock::PanelPlace::Node(_))), "its old tab stays: {layout:?}");
 }
 
 /// A strip along the layout's top edge takes tab joins: the band there, where a drop adds a full-width row, reaches
