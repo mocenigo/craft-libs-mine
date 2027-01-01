@@ -236,8 +236,8 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
     // floating panel does, and comes back as the app is active again. A dialog does not hide in the background, and
     // neither does a document window. Elsewhere a palette keeps its place — on Windows an owned tool window stays in
     // front of its owner while another app is active — and drops its level only, as the tests record.
-    let hidden = !standing.shown || (popup && !transparent) || yields_to_modal || owner_minimized
-        || (os == Os::Mac && spec.kind == WindowKind::Tool && away);
+    let hidden =
+        !standing.shown || (popup && !transparent) || yields_to_modal || owner_minimized || (os == Os::Mac && spec.kind == WindowKind::Tool && away);
     let newly = PerViewport::<Record>::with(ctx, viewport, |record| {
         record.awaiting_first_paint |= recheck_modal;
         let before = std::mem::replace(&mut record.lowered, standing.lowered);
@@ -391,8 +391,8 @@ pub(crate) fn show_viewport(ctx: &Context, open: &ViewportOpen<'_>, mut body: im
     // A spec that asks for it ([`WindowSpec::raises_on_appearance`]) gets the same raise whatever its opener: a mount
     // shown from the root window's pass (a dock's floating palette) gets no dialog's raise and stays behind the main
     // window, where no pointer input of its own reaches it while they overlap.
-    let raises_on_appearance = spec.raises_on_appearance
-        || (spec.kind == WindowKind::Dialog && owner != ViewportId::ROOT && super::mounted(ctx, owner));
+    let raises_on_appearance =
+        spec.raises_on_appearance || (spec.kind == WindowKind::Dialog && owner != ViewportId::ROOT && super::mounted(ctx, owner));
     let stood_at = PerViewport::<Record>::with(ctx, viewport, |record| {
         let stood_at = record.stood_at.replace(standing.level);
         let leveled = stood_at != Some(standing.level);

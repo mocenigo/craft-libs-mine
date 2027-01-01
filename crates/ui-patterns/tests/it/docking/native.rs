@@ -12,7 +12,9 @@ use craft_ui::choice::Segmented;
 use craft_ui::contract::Role;
 use craft_ui::contract::{Bind, BodyCx, DropMark, Entry, PlainData, Show as _, ShowContainer as _, SizeLimits, Tracked};
 use craft_ui::display::Text;
-use craft_ui::docking::{DividerKind, DockConfig, DockGrid, DockPanels, DragUnit, GroupAt, GroupDrag, HidePanels, PanelKey, PanelSpec, PanelSpecs, SourceKind, native};
+use craft_ui::docking::{
+    DividerKind, DockConfig, DockGrid, DockPanels, DragUnit, GroupAt, GroupDrag, HidePanels, PanelKey, PanelSpec, PanelSpecs, SourceKind, native,
+};
 use craft_ui::menu::{GroupItem, Menu, MenuItem, PanelRow};
 use craft_ui::patterns::dock::DockArea;
 use craft_ui::pickers::Select;
@@ -790,11 +792,7 @@ fn an_os_dragged_native_palette_starts_the_dock_drag_without_a_press() {
     dock.windows.child_info(info(true, FLOAT_AT.translate(delta)));
     system.set_pointer(Some([grab.x + delta.x, grab.y + delta.y]));
     let (actions, commands) = dock.frame(vec![]);
-    assert_eq!(
-        unit(&dock),
-        Some(DragUnit::Window(1)),
-        "the OS-driven move starts the dock's window-unit drag with no press event"
-    );
+    assert_eq!(unit(&dock), Some(DragUnit::Window(1)), "the OS-driven move starts the dock's window-unit drag with no press event");
     assert!(!commands.contains(&ViewportCommand::StartDrag), "the app hands no move to the OS: {commands:?}");
     assert!(outer_positions(&commands).is_empty(), "the app sends the window no place of its own: {commands:?}");
     // The monitored Begin/Update set the window moving, so the dock records no placement mid-drag: the bare

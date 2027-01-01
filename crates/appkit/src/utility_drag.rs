@@ -51,13 +51,7 @@ pub fn drag_event_mask() -> NSEventMask {
 /// The next event matching `mask` (`-[NSApplication nextEventMatchingMask:untilDate:inMode:dequeue:]`), waiting
 /// until `until` in the run-loop mode `mode`, and removed from the queue when `dequeue` is true. `None` when no
 /// event arrives before `until`, which cannot happen with [`distant_future`].
-pub fn next_event(
-    app: &NSApplication,
-    mask: NSEventMask,
-    until: &NSDate,
-    mode: &NSString,
-    dequeue: bool,
-) -> Option<Retained<NSEvent>> {
+pub fn next_event(app: &NSApplication, mask: NSEventMask, until: &NSDate, mode: &NSString, dequeue: bool) -> Option<Retained<NSEvent>> {
     app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(until), mode, dequeue)
 }
 
