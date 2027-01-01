@@ -413,10 +413,7 @@ pub(crate) fn host(ctx: &Context, layer: &Layer<'_>, body: &mut dyn FnMut(&mut U
     // A layer shown by choice — a mount policy, a host without OS windows, an opener the window would cover — has no
     // refusal record and no clue.
     if !layer.exiting && windows::refused_fallback(ctx, layer.id) {
-        let stroke = egui::Stroke::new(
-            layer.env.tokens.stroke.medium,
-            crate::style::rgba_color(layer.env.tokens.color.status.bad.solid),
-        );
+        let stroke = egui::Stroke::new(layer.env.tokens.stroke.medium, crate::style::rgba_color(layer.env.tokens.color.status.bad.solid));
         let radius = egui::CornerRadius::from(layer.env.tokens.shape.radius.window);
         ctx.layer_painter(shown.layer).rect_stroke(shown.rect, radius, stroke, egui::StrokeKind::Inside);
         if appears {

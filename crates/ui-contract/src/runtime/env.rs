@@ -62,8 +62,7 @@ pub use values::EnterConfirms;
 pub use values::dialog_windows_open;
 pub use values::{
     AltCodeKeys, AltCodePages, ArenaId, ColumnAlign, DialogWindows, InBar, InDialogButtonRow, ListItemMotion, MotionPolicy, PaneEdge, PopupRegion,
-    PressKeepsFocus,
-    RowPressed, Scale, ScaleChoice, WheelSpeed,
+    PressKeepsFocus, RowPressed, Scale, ScaleChoice, WheelSpeed,
 };
 pub use view::EnvView;
 

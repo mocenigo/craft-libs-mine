@@ -920,11 +920,7 @@ fn about_dialog_takes_its_window_mount_from_the_app() {
         });
         let first = windows.frame(vec![], vec![], |ui| {
             let about = AboutDialog::new(&info, &CREDITS);
-            let about = if shaped {
-                about.shaped(|dialog| dialog.viewport_with(WindowSpec::dialog().chrome(WindowChrome::Native)))
-            } else {
-                about
-            };
+            let about = if shaped { about.shaped(|dialog| dialog.viewport_with(WindowSpec::dialog().chrome(WindowChrome::Native))) } else { about };
             let _ = about.show(ui);
         });
         first.builders.iter().any(|(_, builder)| builder.title.as_deref() == Some("About App"))
