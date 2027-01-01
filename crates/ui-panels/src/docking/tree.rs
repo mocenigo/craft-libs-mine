@@ -551,9 +551,12 @@ impl<P> Sizer<'_, '_, P> {
             out.groups.push(GroupFrame { node, path: path.clone(), rect, limits: SizeLimits { min: bounds.min, max: Some(bounds.max) } });
             return;
         };
+        // A split beside a dock keeps no divider of its own (a side dock's width comes from its columns, which
+        // resize at their own edges), except a top or bottom dock's band, whose height is its split's size and
+        // resizes at this divider.
+        let band = matches!(node, Node::Split { axis: Axis::Y, first, second, .. } if is_dock(first) || is_dock(second));
         if let Node::Split { axis, size, first, second, .. } = node
-            && !is_dock(first)
-            && !is_dock(second)
+            && ((!is_dock(first) && !is_dock(second)) || band)
             && let Some(cells) = self.split(*axis, *size, first, second, rect)
         {
             out.handles.push(SplitHandle { path: path.clone(), axis: *axis, divider: cells.divider, split: rect });

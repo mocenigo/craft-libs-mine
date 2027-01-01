@@ -2292,10 +2292,21 @@ fn register_bands<P: Clone + Eq + Hash + Send + Sync + Debug + 'static>(
         let band = scene.sizes.new_dock_band;
         let start = Rect::from_min_size(area.min, Vec2::new(band, area.height()));
         let end = Rect::from_min_max(Pos2::new(area.right() - band, area.top()), area.max);
+        let top = Rect::from_min_size(area.min, Vec2::new(area.width(), band));
+        let bottom = Rect::from_min_max(Pos2::new(area.left(), area.bottom() - band), area.max);
         let edge_line = |x: f32| Rect::from_x_y_ranges(x..=x, area.y_range());
         let lines = [edge_line(area.left()), edge_line(area.right())];
         for ((side, edge, rect), line) in [(DockSide::Start, DockEdge::Start, start), (DockSide::End, DockEdge::End, end)].into_iter().zip(lines) {
-            if scene.layout.dock_path(edge).is_none() {
+            if scene.config.new_dock_edges.contains(side) && scene.layout.dock_path(edge).is_none() {
+                let (rect, line) = (flow.to_physical(rect), flow.to_physical(line));
+                DockTargets::<P>::register_band(ctx, scene.dock, DockSpot::NewDock(side), rect, line, scene.sizes.strip_reach);
+            }
+        }
+        // A new-dock band runs along a top or bottom edge that holds no dock as well, where `new_dock_edges` names it.
+        let edge_line = |y: f32| Rect::from_x_y_ranges(area.x_range(), y..=y);
+        let lines = [edge_line(area.top()), edge_line(area.bottom())];
+        for ((side, edge, rect), line) in [(DockSide::Top, DockEdge::Top, top), (DockSide::Bottom, DockEdge::Bottom, bottom)].into_iter().zip(lines) {
+            if scene.config.new_dock_edges.contains(side) && scene.layout.dock_path(edge).is_none() {
                 let (rect, line) = (flow.to_physical(rect), flow.to_physical(line));
                 DockTargets::<P>::register_band(ctx, scene.dock, DockSpot::NewDock(side), rect, line, scene.sizes.strip_reach);
             }

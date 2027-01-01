@@ -300,6 +300,8 @@ fn spot_action<P: Clone + Eq + Hash>(
             let edge = match side {
                 DockSide::Start => DockEdge::Start,
                 DockSide::End => DockEdge::End,
+                DockSide::Top => DockEdge::Top,
+                DockSide::Bottom => DockEdge::Bottom,
                 _ => return None,
             };
             Some(to_target(unit, Target::new_dock(edge)))
@@ -797,7 +799,7 @@ where
     // A move the OS runs (monitored in the window body, [`os_move_monitored`]) never pressed the app's pointer, so
     // the session follows the system's button sampler rather than the pointer's events and lives while the OS holds
     // the button. Every other window drag keeps the pointer's anchor.
-    if os_move_monitored(&mut cx.core.memory, cx.core.id) {
+    if os_move_monitored(cx.core.memory, cx.core.id) {
         drag::start_system_held(&cx.core.ctx, cx.core.id, &cx.core.env, Arc::new(drag), Vec::new(), DragPreview::None);
     } else {
         cx.start_drag(drag, DragPreview::None);
