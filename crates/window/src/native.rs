@@ -401,7 +401,11 @@ impl NativeWindow {
         }
         #[cfg(not(windows))]
         {
-            crate::mac::set_modal_lights(&self.title, modal)
+            match &self.known {
+                Known::Title(title) => crate::mac::set_modal_lights(title, modal),
+                #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd"))]
+                Known::Id(_) => false,
+            }
         }
     }
 
