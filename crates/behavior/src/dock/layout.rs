@@ -127,19 +127,10 @@ impl<P: Clone + Eq + Hash> Layout<P> {
         }
         let mut seen = HashSet::new();
         let mut count = 0usize;
-        // Which window edges a node's rect touches, and the axis of the split that holds it (`None` at the root).
-        #[derive(Clone, Copy)]
-        struct Reach {
-            parent: Option<Axis>,
-            start: bool,
-            end: bool,
-            top: bool,
-            bottom: bool,
-        }
-        let mut docks = [false; 4];
-        let root_reach = Reach { parent: None, start: true, end: true, top: true, bottom: true };
-        let mut visit = self.root.as_ref().map(|n| vec![(n, 1usize, root_reach)]).unwrap_or_default();
-        while let Some((node, depth, reach)) = visit.pop() {
+        let mut docks = (false, false);
+        // Each node carries whether it touches the window's start and end edges.
+        let mut visit = self.root.as_ref().map(|n| vec![(n, 1usize, true, true)]).unwrap_or_default();
+        while let Some((node, depth, start, end)) = visit.pop() {
             count = count.saturating_add(1);
             if depth > MAX_DEPTH || count > MAX_NODES {
                 return Err(DockError::LimitExceeded);
@@ -149,32 +140,19 @@ impl<P: Clone + Eq + Hash> Layout<P> {
                     if !valid_size(*size) {
                         return Err(DockError::InvalidGeometry);
                     }
-                    let (first_reach, second_reach) = match axis {
-                        Axis::X => (
-                            Reach { parent: Some(*axis), start: reach.start, end: false, top: reach.top, bottom: reach.bottom },
-                            Reach { parent: Some(*axis), start: false, end: reach.end, top: reach.top, bottom: reach.bottom },
-                        ),
-                        Axis::Y => (
-                            Reach { parent: Some(*axis), start: reach.start, end: reach.end, top: reach.top, bottom: false },
-                            Reach { parent: Some(*axis), start: reach.start, end: reach.end, top: false, bottom: reach.bottom },
-                        ),
-                    };
-                    visit.push((second, depth + 1, second_reach));
-                    visit.push((first, depth + 1, first_reach));
+                    let horizontal = *axis == Axis::X;
+                    visit.push((second, depth + 1, false, end && horizontal));
+                    visit.push((first, depth + 1, start && horizontal, false));
                 }
                 Node::Dock { side, columns } => {
-                    let (at_edge, slot) = match side {
-                        DockEdge::Start => (reach.start, 0),
-                        DockEdge::End => (reach.end, 1),
-                        DockEdge::Top => (reach.top, 2),
-                        DockEdge::Bottom => (reach.bottom, 3),
+                    let (at_edge, taken) = match side {
+                        DockEdge::Start => (start, &mut docks.0),
+                        DockEdge::End => (end, &mut docks.1),
                     };
-                    // A dock is a child of a split along its edge's axis (a dock that is the root has no parent).
-                    let held = reach.parent.is_none_or(|axis| axis == side.axis());
-                    if !at_edge || !held || docks[slot] {
+                    if !at_edge || *taken {
                         return Err(DockError::InvalidPlacement);
                     }
-                    docks[slot] = true;
+                    *taken = true;
                     if columns.len() > MAX_PANELS {
                         return Err(DockError::LimitExceeded);
                     }

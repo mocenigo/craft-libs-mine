@@ -4,14 +4,11 @@ use std::hash::Hash;
 
 use emath::Rect;
 
-use crate::flow::Axis;
-
 use super::{DockSide, action::DockPlacement, edit::node_at, layout::Layout, node::Node, policy::DockError};
 
-/// The window edge a [`Node::Dock`] sits on. `Start` and `End` are in reading order so right-to-left interfaces
-/// mirror (`Start` is the left edge in a left-to-right layout); `Top` and `Bottom` are physical and never mirror.
-/// A dock is a child of a split along its edge's axis — a horizontal split for `Start`/`End`, a vertical one for
-/// `Top`/`Bottom` — and touches that window edge.
+/// The window edge a [`Node::Dock`] sits on, in reading order so right-to-left interfaces
+/// mirror. `Start` is the edge of a horizontal split's first child; the renderer maps it to a physical edge from
+/// the layout direction.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub enum DockEdge {
@@ -19,26 +16,6 @@ pub enum DockEdge {
     Start,
     /// The last edge in reading order (right in a left-to-right layout).
     End,
-    /// The top edge.
-    Top,
-    /// The bottom edge.
-    Bottom,
-}
-
-impl DockEdge {
-    /// The axis of the split a dock on this edge is a child of: the split that carves the dock's extent from its
-    /// sibling.
-    pub const fn axis(self) -> Axis {
-        match self {
-            DockEdge::Start | DockEdge::End => Axis::X,
-            DockEdge::Top | DockEdge::Bottom => Axis::Y,
-        }
-    }
-
-    /// Whether this edge is a physical top or bottom edge (as opposed to a reading-order start or end edge).
-    pub const fn is_horizontal(self) -> bool {
-        matches!(self, DockEdge::Top | DockEdge::Bottom)
-    }
 }
 
 /// Tabs that move, minimize and size together in a column, docked or floating.
@@ -204,7 +181,7 @@ pub enum Target<P> {
         placement: DockPlacement<P>,
     },
     /// A new dock on an edge that has none (or an empty one). The root becomes the other side
-    /// of a split along the edge's axis.
+    /// of a horizontal split.
     #[non_exhaustive]
     NewDock {
         /// The edge to put the dock on.
@@ -231,42 +208,27 @@ impl<P: Clone + Eq + Hash> DockPlacement<P> {
     /// | Anchor in | `Center` | `Top`, `Bottom` | `Start`, `End` |
     /// |---|---|---|---|
     /// | the split tree | [`DockPlacement::Split`] | `Split` | `Split` |
-    /// | a start or end dock column | `Split(Center)` (join as tabs) | [`DockPlacement::Group`] above or below | [`DockPlacement::Column`] on that side |
-    /// | a top or bottom dock column | `Split(Center)` (join as tabs) | refused ([`DockError::InvalidPlacement`]) | [`DockPlacement::Column`] before or after |
+    /// | a dock column | `Split(Center)` (join as tabs) | [`DockPlacement::Group`] above or below | [`DockPlacement::Column`] on that side |
     /// | a floating window | `Split(Center)` (join as tabs) | `Group` above or below | refused ([`DockError::InvalidPlacement`]) |
     ///
-    /// A floating window is one column, so nothing goes beside it. A start or end dock's `Column { after }` counts
-    /// from its window edge inwards; a top or bottom dock's slices lie side by side along the edge in reading order
-    /// and its band has no room above or below a slice. This picks `after` so the new column lands on the side of
-    /// the anchor's column.
+    /// A floating window is one column, so nothing goes beside it. A dock's `Column { after }` counts from its
+    /// window edge, which is the dock's [`DockEdge`] in reading order; this picks `after` so the new column lands on
+    /// the side of the anchor's column.
     pub fn for_zone(layout: &Layout<P>, anchor: &P, side: DockSide) -> Result<Self, DockError> {
         let place = layout.place(anchor).ok_or(DockError::MissingTarget)?;
         Ok(match (place, side) {
             (PanelPlace::Node(_), side) | (_, side @ DockSide::Center) => DockPlacement::Split(side),
-            (PanelPlace::Floating { .. }, DockSide::Top | DockSide::Bottom) => DockPlacement::Group { below: side == DockSide::Bottom, height: None },
+            (PanelPlace::Dock { .. } | PanelPlace::Floating { .. }, DockSide::Top | DockSide::Bottom) => {
+                DockPlacement::Group { below: side == DockSide::Bottom, height: None }
+            }
             (PanelPlace::Floating { .. }, _) => return Err(DockError::InvalidPlacement),
             (PanelPlace::Dock { path, .. }, _) => {
                 let edge = match layout.root.as_ref().and_then(|root| node_at(root, &path)) {
                     Some(Node::Dock { side, .. }) => *side,
                     _ => return Err(DockError::MissingTarget),
                 };
-                if edge.is_horizontal() {
-                    // The slices of a top or bottom dock lie side by side along the edge, and the band has no room
-                    // above or below a slice, so only the reading-order sides place a column beside the anchor's.
-                    match side {
-                        DockSide::Start => DockPlacement::Column { after: false },
-                        DockSide::End => DockPlacement::Column { after: true },
-                        DockSide::Top | DockSide::Bottom | DockSide::Center => return Err(DockError::InvalidPlacement),
-                    }
-                } else {
-                    match side {
-                        DockSide::Top | DockSide::Bottom => DockPlacement::Group { below: side == DockSide::Bottom, height: None },
-                        _ => {
-                            // `after` is away from the window edge: towards the end for a start dock.
-                            DockPlacement::Column { after: (side == DockSide::End) == (edge == DockEdge::Start) }
-                        }
-                    }
-                }
+                // `after` is away from the window edge: towards the end for a start dock.
+                DockPlacement::Column { after: (side == DockSide::End) == (edge == DockEdge::Start) }
             }
         })
     }
@@ -417,15 +379,6 @@ impl<P> Moving<P> {
     /// expanded when it is part of a collapsed one.
     pub(super) fn into_column(self, width: Option<f32>) -> Column<P> {
         Column { width: self.column.width.or(width), iconic: self.column.iconic && !self.part, ..self.column }
-    }
-
-    /// The columns a move into a top or bottom dock makes: one per group, side by side along the edge, each carrying
-    /// the moving column's state and `width` points wide unless it brings a width. A horizontal band stacks nothing
-    /// vertically, so a column that arrives with several groups spreads them into one slice each.
-    pub(super) fn spread(self, width: Option<f32>) -> Vec<Column<P>> {
-        let Moving { column, part, .. } = self;
-        let (width, iconic, iconic_width, steps) = (column.width.or(width), column.iconic && !part, column.iconic_width, column.steps);
-        column.groups.into_iter().map(|group| Column { groups: vec![group], width, iconic, iconic_width, steps }).collect()
     }
 }
 

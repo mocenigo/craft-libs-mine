@@ -8,8 +8,8 @@ use craft_ui::contract::overlay::{Dismiss, OpenFilter, Outside, UnfocusedEscape,
 use craft_ui::contract::{Bind, Common, Component, Cx, MeasureCx, PartsCx, Props as _, Role, Show as _, ShowContainer as _};
 use craft_ui::dialog::stories::hosted;
 use craft_ui::dialog::{
-    Alert, ChildDialog, CloseAnswer, CloseScope, Dialog, DialogHost, DialogId, DialogPlacement, DialogResult, DialogStack, DialogWindows, HoldsOk,
-    HostedAlert, HostedUnsavedChangesDialog, JobAnswer, JobProgress, Prompt, PromptChoice, PromptKind, RecoveredDocument, RecoveryAnswer,
+    Alert, ChildDialog, CloseAnswer, CloseScope, Dialog, DialogHost, DialogId, DialogPlacement, DialogResult, DialogStack, DialogWindows,
+    HoldsOk, HostedAlert, HostedUnsavedChangesDialog, JobAnswer, JobProgress, Prompt, PromptChoice, PromptKind, RecoveredDocument, RecoveryAnswer,
     RecoveryChoice, RecoveryDialog, StackDialog, StandardPrompt, StartupStage, UnsavedChangesDialog, dialog_id,
 };
 use craft_ui::display::Text;
@@ -4464,7 +4464,10 @@ fn a_viewport_dialog_follows_the_per_os_window_policy() {
             "MacOnly on {os:?}: the viewport mount opens an own window only on macOS"
         );
     }
-    assert!(opens_own_window(Os::Linux, None), "the default policy leaves another desktop as it was: the mount still opens its own window");
+    assert!(
+        opens_own_window(Os::Linux, None),
+        "the default policy leaves another desktop as it was: the mount still opens its own window"
+    );
 }
 
 /// The dialog of the refused-mount trials: an explicit-spec viewport mount with a plain body, titled "Options".

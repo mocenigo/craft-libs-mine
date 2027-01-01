@@ -5,7 +5,7 @@ use craft_behavior::Axis;
 use craft_behavior::dock::{Column, DockEdge, Group, Layout, Node, Permissions, SplitSize, Workspace};
 use craft_ui::contract::{Bind, BodyCx, PlainData, Role, Tracked};
 use craft_ui::docking::{
-    DockConfig, DockPanels, DockSides, DockSizes, DragUnit, FloatSpace, GroupAt, GroupDrag, PanelSpec, PanelSpecs, WindowColumn, float_drop,
+    DockConfig, DockPanels, DockSizes, DragUnit, FloatSpace, GroupAt, GroupDrag, PanelSpec, PanelSpecs, WindowColumn, float_drop,
 };
 use craft_ui::patterns::dock::DockArea;
 use craft_ui::runtime::drag::{self, DropMark};
@@ -60,17 +60,13 @@ fn bed_on(root: Node<usize>) -> Bed {
 }
 
 fn bed_with(root: Node<usize>, specs: impl PanelSpecs<usize> + 'static) -> Bed {
-    bed_with_config(root, specs, DockConfig::default())
-}
-
-fn bed_with_config(root: Node<usize>, specs: impl PanelSpecs<usize> + 'static, config: DockConfig) -> Bed {
     let workspace = Rc::new(RefCell::new(Arc::new(Workspace::new(Layout::new(Some(root), Vec::new())))));
     let shown: Shown = Rc::default();
     let (held, seen, specs) = (Rc::clone(&workspace), Rc::clone(&shown), Tracked::new(specs));
     let mut fixture = Fixture::new(move |ui| {
         let mut workspace = held.borrow().clone();
         let mut panels = Panels { shown: Rc::clone(&seen) };
-        DockArea::new("Dock", Bind::bound(&mut workspace), &specs, &mut panels, config.clone()).show(ui);
+        DockArea::new("Dock", Bind::bound(&mut workspace), &specs, &mut panels, DockConfig::default()).show(ui);
         *held.borrow_mut() = workspace;
     });
     fixture.room(ROOM).settle();
@@ -226,21 +222,6 @@ fn a_tab_dropped_on_a_strip_at_the_layouts_top_edge_joins_its_group_and_the_edge
     let DropMark::Region { area: row, line: None, .. } = mark else { panic!("the top edge marks the row a drop adds: {mark:?}") };
     assert!((row.width() - area.width()).abs() <= SLACK, "the edge drop takes the full width {area:?}: {row:?}");
     assert!(group_rect(&bed, 1).width() >= area.width() - SLACK, "the panel went to a full-width row on top");
-}
-
-/// With `new_dock_edges` naming the top edge, a drop at the layout's top edge makes a new dock there instead of the
-/// full-width row the edge takes by default.
-#[trial]
-fn a_drop_at_the_top_edge_makes_a_top_dock_where_new_dock_edges_names_it() {
-    let config = DockConfig::default().new_dock_edges(DockSides::ALL);
-    let mut bed = bed_with_config(row(), Numbered, config);
-    let area = group_rect(&bed, 1).union(group_rect(&bed, 3));
-    let target = tab(&bed, 3);
-    drop_tab(&mut bed, 1, Pos2::new(target.right() + 20.0, area.top() + 1.0));
-    let layout = bed.workspace.borrow().layout().clone();
-    assert!(layout.dock_path(DockEdge::Top).is_some(), "a drop at the top edge makes a top dock: {layout:?}");
-    assert!(matches!(layout.place(&1), Some(craft_behavior::dock::PanelPlace::Dock { .. })), "the panel docked: {layout:?}");
-    assert!(matches!(layout.place(&2), Some(craft_behavior::dock::PanelPlace::Node(_))), "its old tab stays: {layout:?}");
 }
 
 /// The panels of `canvases` are canvases, which take frames beside them when `splits`.

@@ -31,10 +31,9 @@ pub fn fit_widths(columns: &[(f32, Option<f32>)], room: f32) -> Vec<f32> {
     scale_widths(&bounded, room)
 }
 
-/// The cells of a dock's columns in the dock's `rect`: for a start or end dock, from its window edge `edge` inwards,
-/// each the dock's full height; for a top or bottom dock, side by side along the edge in reading order, each the
-/// band's full height. The columns' natural widths ([`DockSizes::natural`]) fitted into the dock's width
-/// ([`fit_widths`]). `flow` is the flow of the area the dock is in, which mirrors the edges for right-to-left.
+/// The cells of a dock's columns in the dock's `rect`, from its window edge `edge` inwards, each the dock's full
+/// height: the columns' natural widths ([`DockSizes::natural`]) fitted into the dock's width ([`fit_widths`]). `flow`
+/// is the flow of the area the dock is in, which mirrors the edges for right-to-left.
 pub fn column_cells<P>(
     columns: &[Column<P>],
     rect: Rect,
@@ -45,9 +44,7 @@ pub fn column_cells<P>(
 ) -> Vec<Rect> {
     let widths = fit_widths(&sizes.natural(columns, spec), rect.width());
     let reading = flow.to_physical(rect);
-    // Only an end dock counts its columns from the far edge; a top or bottom dock's slices follow reading order
-    // along the edge like a start dock's columns do.
-    let start = !matches!(edge, DockEdge::End);
+    let start = edge == DockEdge::Start;
     let mut cursor = if start { reading.left() } else { reading.right() };
     widths
         .into_iter()

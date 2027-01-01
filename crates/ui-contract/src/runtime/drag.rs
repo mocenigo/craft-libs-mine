@@ -1702,17 +1702,19 @@ pub(crate) fn end_pass(ctx: &Context) {
     });
     let over_this_window = pointer::frame_raw(ctx).pos.is_some();
     let frame = pass::root_frame_nr(ctx);
-    let held = board(ctx, |board| board.session.as_ref().map(|session| (session.os, session.system_held, session.button, session.dropped)))
-        .is_none_or(|(os, system_held, button, dropped)| {
-            if os {
-                dropped != Some(frame)
-            } else if system_held {
-                // The OS runs the move and sends the app no pointer events: the button is read from the system's sampler.
-                windows::system_primary_held(ctx)
-            } else {
-                button_held(ctx, button)
-            }
-        });
+    let held = board(ctx, |board| {
+        board.session.as_ref().map(|session| (session.os, session.system_held, session.button, session.dropped))
+    })
+    .is_none_or(|(os, system_held, button, dropped)| {
+        if os {
+            dropped != Some(frame)
+        } else if system_held {
+            // The OS runs the move and sends the app no pointer events: the button is read from the system's sampler.
+            windows::system_primary_held(ctx)
+        } else {
+            button_held(ctx, button)
+        }
+    });
     let source = source_viewport(ctx);
     let is_source = source == Some(viewport);
     let origin = source.and_then(|source| WindowHost::of(ctx).place(source));

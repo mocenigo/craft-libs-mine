@@ -47,15 +47,14 @@ pub enum Node<P> {
         /// The accordion sections, first to last.
         entries: Vec<StackEntry<P>>,
     },
-    /// One window edge's dock. A dock is the root or a child of a split along its edge's axis (horizontal for
-    /// `Start`/`End`, vertical for `Top`/`Bottom`) and touches that window edge. At most one per edge. An empty dock
-    /// (no columns) is valid and accepts `Target::NewDock`.
+    /// One window edge's dock, columns from the window edge inwards. A dock is the root or,
+    /// following only same-side children of horizontal splits, at its window edge. At most one
+    /// per side. An empty dock (no columns) is valid and accepts `Target::NewDock`.
     #[non_exhaustive]
     Dock {
         /// The window edge the dock sits on.
         side: DockEdge,
-        /// The columns: for a start or end dock, in order from the window edge inwards; for a top or bottom dock,
-        /// side by side along the edge in reading order.
+        /// The columns, in order from the window edge inward.
         columns: Vec<Column<P>>,
     },
 }

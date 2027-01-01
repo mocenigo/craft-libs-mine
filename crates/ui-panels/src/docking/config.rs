@@ -73,15 +73,10 @@ pub struct DockConfig {
     /// dock-column app whose palettes dock only at the start and end sets `DockSides::NONE` with `new_dock_zones`
     /// on. Not used with `side_edge_zones`. Groups that take tabs keep all four sides.
     pub drop_edges: DockSides,
-    /// The docking profile: the docked area's outer edges, where no dock is yet, take a drop as a new dock.
+    /// The docking profile: the docked area's start and end edges, where no dock is yet, take a drop as a new dock.
     /// Without `side_edge_zones`, the body of a frame or floating group that takes no tabs takes no drop: a
     /// release there floats as over no target.
     pub new_dock_zones: bool,
-    /// The outer edges whose bands take a drop as a new dock where no dock is yet, with `new_dock_zones` on.
-    /// The start and end edges by default, as `new_dock_zones` always did; an app whose palettes dock at the top
-    /// or bottom edge as well sets those sides, and the band then wins over the row the edge's `drop_edges` band
-    /// would take, as the start and end bands always have.
-    pub new_dock_edges: DockSides,
     /// The panel menu starts with a Tab Group submenu of the tabs of the panel's group, the active one checked, and a
     /// separator; picking a tab makes it the group's active panel.
     pub tab_group_item: bool,
@@ -234,7 +229,6 @@ impl Default for DockConfig {
             side_edge_zones: false,
             drop_edges: DockSides::ALL,
             new_dock_zones: true,
-            new_dock_edges: DockSides { start: true, end: true, top: false, bottom: false },
             tab_group_item: false,
             close_others_item: false,
             maximize_item: false,
@@ -362,13 +356,6 @@ impl DockConfig {
     #[must_use]
     pub fn new_dock_zones(mut self, on: bool) -> Self {
         self.new_dock_zones = on;
-        self
-    }
-
-    /// The outer edges whose bands take a drop as a new dock where no dock is yet.
-    #[must_use]
-    pub fn new_dock_edges(mut self, sides: DockSides) -> Self {
-        self.new_dock_edges = sides;
         self
     }
 
