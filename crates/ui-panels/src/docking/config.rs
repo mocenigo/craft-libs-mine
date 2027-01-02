@@ -136,10 +136,13 @@ pub struct DockConfig {
     /// closes them, for tabs that act as documents. Off: panels close from their menu. Accordion headers and iconic
     /// columns never show it.
     pub tab_close_buttons: bool,
-    /// A group's header shows the shown panel's title, its count and a close button in place of a tab strip, as a
-    /// single titled panel does; the panels are shown from a rail or a menu instead. Closing follows
-    /// `tab_close_buttons`.
+    /// A group of one panel shows a header with the panel's title, its count and a close button in place of a tab
+    /// strip, as a single titled panel does; a group of several keeps its tabs unless `titled_headers` applies to it.
+    /// The shown title drags the group, as the header's band does. Closing follows `tab_close_buttons`.
     pub titled_headers: bool,
+    /// With `titled_headers`, only a group of one panel shows the titled header; a group of several keeps its tab
+    /// strip, which picks and drags its panels. Off, `titled_headers` titles every group.
+    pub titled_single_panel_only: bool,
     /// Centers the title and moves Close to the trailing slot of a titled group header.
     pub centered_titled_headers: bool,
     /// The wheel over a tab strip shows the next or previous panel, one per wheel notch.
@@ -272,6 +275,7 @@ impl Default for DockConfig {
             docks_over_canvas: false,
             tab_close_buttons: false,
             titled_headers: false,
+            titled_single_panel_only: false,
             centered_titled_headers: false,
             wheel_selects_tabs: false,
             tab_double_click_minimizes: false,
@@ -504,6 +508,13 @@ impl DockConfig {
     #[must_use]
     pub fn titled_headers(mut self, on: bool) -> Self {
         self.titled_headers = on;
+        self
+    }
+
+    /// [`titled_headers`](Self::titled_headers) titles only a group of one panel.
+    #[must_use]
+    pub fn titled_single_panel_only(mut self, on: bool) -> Self {
+        self.titled_single_panel_only = on;
         self
     }
 

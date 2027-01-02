@@ -1619,7 +1619,8 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
         let (group_id, shown_id, close_id) = (cx.id, title_id(cx.id), title_close_id(cx.id));
         let heading_tab = |panel: &PanelTitle| {
             let stop = TitleStop::Shown { id: shown_id, take_focus: self.take_focus };
-            title_tab(group_id, panel, stop, SetPosition::new(0).of(1), &heading_keys, &heading_words).elide()
+            let tab = title_tab(group_id, panel, stop, SetPosition::new(0).of(1), &heading_keys, &heading_words).elide();
+            if self.movable { tab.drags() } else { tab }
         };
         let heading_document =
             || document.map(|document| Text::new(document.label.clone()).role(TypeRole::Title).shade(Shade::Faint).elide(Elide::End));
@@ -1628,6 +1629,11 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
         let title = |ui: &mut Ui, panel: &PanelTitle, sent: &mut Vec<TabEvent>| {
             let out = heading_tab(panel).show(ui);
             title_double_pressed.set(title_double_pressed.get() || out.double_pressed);
+            if out.drag_started {
+                // The header is the drag gesture: a press that moves on the shown panel's title drags the group, as
+                // the band does. A plain click still only picks the panel.
+                sent.push(TabEvent::EmptyDrag);
+            }
             if crate::contract::clicked(&out.response) {
                 sent.push(TabEvent::Picked { key: panel.key, press: None });
             }
@@ -1656,7 +1662,9 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                     let others = || members.iter().filter(|other| other.key != panel.key).enumerate();
                     let tab = |member: &PanelTitle, at: usize| {
                         let stop = if at == 0 { TitleStop::Shown { id: shown_id, take_focus: self.take_focus } } else { TitleStop::Behind };
-                        title_tab(group_id, member, stop, SetPosition::new(at).of(members.len()), &heading_keys, &heading_words)
+                        let tab = title_tab(group_id, member, stop, SetPosition::new(at).of(members.len()), &heading_keys, &heading_words);
+                        // Only the shown panel's title drags the group; a title behind it still only picks its panel.
+                        if at == 0 && self.movable { tab.drags() } else { tab }
                     };
                     // A capped region reserves its share of a crowded header for tools. Cut the title cells
                     // inside the remaining band, keeping their full tab names and hints, and leave short titles alone.
@@ -1703,10 +1711,14 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                             if at == 0 && out.double_pressed {
                                 title_double_pressed.set(true);
                             }
-                            crate::contract::clicked(&out.response)
+                            (crate::contract::clicked(&out.response), out.drag_started)
                         };
                         let mut titles = |ui: &mut Ui| {
-                            if show(ui, panel, 0) {
+                            let (clicked, dragged) = show(ui, panel, 0);
+                            if dragged {
+                                sent.push(TabEvent::EmptyDrag);
+                            }
+                            if clicked {
                                 sent.push(TabEvent::Picked { key: panel.key, press: None });
                             }
                             if let Some(document) = document {
@@ -1718,7 +1730,7 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                                 count.show(ui);
                             }
                             for (at, other) in others() {
-                                if show(ui, other, at + 1) {
+                                if show(ui, other, at + 1).0 {
                                     sent.push(TabEvent::Picked { key: other.key, press: None });
                                 }
                             }
@@ -2038,7 +2050,7 @@ enum TabEvent {
     Menu(ContextMenuRequest<PanelKey>),
     /// A tab was dragged out of the dock's windows.
     TornOff(TornOff<PanelKey>),
-    /// A drag started on the strip's empty room: the group's drag.
+    /// A drag started on the strip's empty room or on a titled header's shown title: the group's drag.
     EmptyDrag,
     /// A double click on the strip's empty room.
     EmptyDouble,
@@ -2201,7 +2213,7 @@ fn strip_tab<'t>(
 fn title_tab(group: Id, panel: &PanelTitle, stop: TitleStop, position: SetPosition, keys: &[(PanelKey, Arc<str>)], words: &DockWords) -> TitleTab {
     let shown = matches!(stop, TitleStop::Shown { .. });
     let title = sub(group, ("panel title", panel.key));
-    let tab = TitleTab { common: Common::new(), title, position, stop: shown, elide: false }
+    let tab = TitleTab { common: Common::new(), title, position, stop: shown, elide: false, drags: false }
         .label(panel.title.clone())
         .selected(shown)
         .tooltip(words.panel_tab.fill(&[("panel", panel.title.as_str())]));
@@ -2259,12 +2271,19 @@ struct TitleTab {
     stop: bool,
     /// It cuts its title with an ellipsis where its room is short, down to its readable least: a centered heading's.
     elide: bool,
+    /// A press that moves on it starts the group's drag, as the header's band does: the header is the drag gesture.
+    drags: bool,
 }
 
 impl TitleTab {
     /// Cuts the title with an ellipsis where its room is short.
     fn elide(self) -> Self {
         TitleTab { elide: true, ..self }
+    }
+
+    /// The title drags its group.
+    fn drags(self) -> Self {
+        TitleTab { drags: true, ..self }
     }
 
     /// The title's run: one line in the title type.
@@ -2277,6 +2296,8 @@ impl TitleTab {
 struct TitleTabOutput {
     response: Response,
     double_pressed: bool,
+    /// A press that moved past the drag threshold started on this title.
+    drag_started: bool,
 }
 
 impl Outcome for TitleTabOutput {
@@ -2305,7 +2326,8 @@ impl Component for TitleTab {
     }
 
     fn sense(&self) -> Sense {
-        if self.stop { Sense::CLICK | Sense::FOCUS } else { Sense::CLICK }
+        let click = if self.stop { Sense::CLICK | Sense::FOCUS } else { Sense::CLICK };
+        if self.drags { click | Sense::DRAG } else { click }
     }
 
     fn paint(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
@@ -2320,7 +2342,11 @@ impl Component for TitleTab {
     fn finish(self, cx: Cx<'_, Self>) -> TitleTabOutput {
         // The first click on the title of a panel behind brings it to the front, where it shows under another component
         // id, so both presses are told by the title.
-        TitleTabOutput { response: cx.response.clone(), double_pressed: pointer::double_pressed_on(&cx.core.ctx, self.title, cx.press()) }
+        TitleTabOutput {
+            response: cx.response.clone(),
+            double_pressed: pointer::double_pressed_on(&cx.core.ctx, self.title, cx.press()),
+            drag_started: self.drags && matches!(cx.press().phase, PressPhase::DragStart { .. }),
+        }
     }
 }
 

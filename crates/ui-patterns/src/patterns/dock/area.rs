@@ -1640,6 +1640,12 @@ fn named_by_window<P>(config: &DockConfig, column: &Column<P>) -> bool {
     config.titled_headers && !column.iconic && matches!(column.groups.as_slice(), [group] if group.panels.len() == 1)
 }
 
+/// Whether a group of `panels` shows a titled header under `config`: every group, or only a group of one panel when
+/// `titled_single_panel_only` keeps a group of several its tab strip.
+fn titled_header(config: &DockConfig, panels: usize) -> bool {
+    config.titled_headers && (!config.titled_single_panel_only || panels == 1)
+}
+
 /// How a group runs: shown or measured as [`GroupAt`] says, or measured at the size its content wants
 /// (`Proposal::Ideal`), which gives its width; the host's `group_view` takes no such measure.
 #[derive(Clone, Copy)]
@@ -3561,7 +3567,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             // their content's width.
             let scope = scene.spec(&members[at]).command_scope;
             let tools = match place {
-                HeaderPlace::End { .. } if !scene.config.titled_headers => Sizing::FillWidth,
+                HeaderPlace::End { .. } if !titled_header(scene.config, members.len()) => Sizing::FillWidth,
                 _ => Sizing::Content,
             };
             let mut group = DockGroup::new(anchor.clone(), titles.clone(), PanelKey::of(&members[at]))
@@ -3642,7 +3648,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             if scene.config.tab_close_buttons {
                 group = group.closable();
             }
-            if scene.config.titled_headers {
+            // A titled header replaces a tab strip as `titled_header` says: for every group, or only for a group of
+            // one panel, which keeps a group of several its tabs that pick and drag its panels.
+            if titled_header(scene.config, members.len()) {
                 group = group.titled();
                 if scene.config.centered_titled_headers || spec.menu_at_start {
                     group = group.centered_title().menu_at_start(spec.menu_at_start);
