@@ -604,6 +604,13 @@ impl DockConfig {
         self
     }
 
+    /// Native header rows over floating windows' top bands on or off (macOS; see the field).
+    #[must_use]
+    pub fn native_headers(mut self, on: bool) -> Self {
+        self.native_headers = on;
+        self
+    }
+
     /// Whether a drop at the layout's outer edge on `side` makes a frame there: where `drop_edges` allows it, but at the
     /// start and end not in a dock-column app, whose edges there take docks (`new_dock_zones` without `side_edge_zones`).
     pub fn takes_frame_at(&self, side: DockSide) -> bool {
