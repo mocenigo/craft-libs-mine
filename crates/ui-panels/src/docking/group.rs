@@ -492,6 +492,19 @@ pub struct DockGroupOutput {
     pub show_tabs: bool,
     /// The strip's overflow button, when some tabs do not fit, with the id of its accessibility node.
     pub overflow: Option<(Rect, Id)>,
+    /// A drag on the group's native header row moved past the tear threshold this pass, with the button
+    /// still held (macOS native headers only): the group tears away as a float. The points are where
+    /// the press went down and where the pointer was when it crossed the threshold, in raw AppKit
+    /// screen points (bottom-left origin), straight from the row's watch; the host floats the group
+    /// there and the float's row takes the held press over.
+    #[cfg(target_os = "macos")]
+    pub native_tear: Option<([f64; 2], [f64; 2])>,
+    /// The native header row's close button was clicked this pass (macOS native headers only).
+    #[cfg(target_os = "macos")]
+    pub native_close: bool,
+    /// The native header row's column chevron was clicked this pass (macOS native headers only).
+    #[cfg(target_os = "macos")]
+    pub native_chevron: bool,
 }
 
 impl Outcome for DockGroupOutput {
@@ -560,7 +573,21 @@ struct Reported {
     room_pressed: bool,
     tabs: Vec<(PanelKey, Rect, Id)>,
     overflow: Option<(Rect, Id)>,
+    /// What the native header row reported this pass (macOS): a tear-away drag with its press and
+    /// pointer points, and the close and chevron clicks.
+    #[cfg(target_os = "macos")]
+    native_tear: Option<([f64; 2], [f64; 2])>,
+    #[cfg(target_os = "macos")]
+    native_close: bool,
+    #[cfg(target_os = "macos")]
+    native_chevron: bool,
 }
+
+/// The native docked header rows shown, by token with the frame each last showed in (macOS): a pass
+/// detaches the rows whose groups stopped showing, so a group that left the dock takes its row with it.
+#[cfg(target_os = "macos")]
+#[derive(Clone, Default)]
+struct NativeDockedSeen(std::collections::HashMap<u64, u64>);
 
 /// A group of panels: a header of tab strip and panel menu button, dragged by its empty part, over the active panel's
 /// body. Show it with `show_at(group_rect)` in the body of a `SplitArea`, with an `IdSource::Id` made from the
@@ -623,6 +650,14 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// and its widgets take egui focus themselves, so the press does not focus the group's tabs.
     #[prop(flag)]
     host_body: bool,
+    /// Whether the group's header row shows as a native AppKit row over a reserved band instead of the
+    /// egui header (macOS; [`DockConfig::native_headers`](super::DockConfig::native_headers)): the dock
+    /// area threads its config's flag through this prop for its docked groups. Off — the default — and
+    /// on every other platform, the egui header row shows. With it on, the native row attaches at the
+    /// group's band inside the root window once that window is found; until it attaches, the egui
+    /// header stays.
+    #[prop]
+    native_headers: bool,
     /// The rows of the group menu, read while it is open: the panel menu button and a context request on a tab open
     /// it.
     #[prop(func = "FnMut() -> Vec<PanelRow>")]
@@ -695,6 +730,10 @@ pub struct DockGroup<'a, P: Clone + Hash + Send + Sync + 'static> {
     /// The lower edge of the tabs or the title and the host's items beside them, as the header last laid them out; `None`
     /// without a header.
     tabs_bottom: Option<f32>,
+    /// Whether the group's native header row is attached and stands for the egui header this pass (macOS;
+    /// read in `parts`, where the pass decides the header's parts). `false` off macOS and until the row
+    /// attaches.
+    native_shown: bool,
     /// The group's component id this pass, which the header registers so a host's request reaches the group.
     id: Id,
     reported: Reported,
@@ -747,6 +786,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             zones: ZoneRule::Column,
             current: false,
             host_body: false,
+            native_headers: false,
             menu: None,
             tab_menu: Vec::new(),
             behind_menu: None,
@@ -769,6 +809,7 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
             rect: Rect::NOTHING,
             centered_header_height: None,
             tabs_bottom: None,
+            native_shown: false,
             id: Id::NULL,
             reported: Reported::default(),
         }
@@ -1063,8 +1104,109 @@ impl<'a, P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> DockGroup<
 
     /// Starts a drag of the whole group: its drop region shows the group's name.
     fn start_drag(&mut self, cx: &mut Cx<'_, Self>) {
+        // A native header row (macOS) standing for the header this pass: the row's own press starts the
+        // tear-away, so the egui band and the strip's empty room must not start a group drag. Drags of
+        // the tabs themselves are panel drags and start in the tab row, untouched.
+        if self.native_shown {
+            return;
+        }
         start_group_drag(cx, DragUnit::Group(self.anchor.clone()), self.active, Some(self.size), Some(cx.label()));
         self.reported.drag_started = true;
+    }
+
+    /// Whether the group may show a native header row (macOS): the dock turned native headers on for it
+    /// ([`native_headers`](Self::native_headers), threaded from
+    /// [`DockConfig::native_headers`](super::DockConfig::native_headers)), the group has a header to
+    /// replace, and it is docked — not in a floating window, whose own title row is the native one.
+    #[cfg(target_os = "macos")]
+    fn native_header_enabled(&self) -> bool {
+        self.native_headers && self.header_region.is_some() && !self.tabs_hidden && self.zones != ZoneRule::Window
+    }
+
+    /// Whether the group's native header row is attached and stands for its egui header this pass.
+    #[cfg(target_os = "macos")]
+    fn native_row_attached(&self) -> bool {
+        self.native_header_enabled() && crate::runtime::windows::palette_header_attached(self.native_token())
+    }
+
+    /// Whether the group's native header row is attached and stands for its egui header this pass: never
+    /// off macOS, where no native row exists.
+    #[cfg(not(target_os = "macos"))]
+    fn native_row_attached(&self) -> bool {
+        false
+    }
+
+    /// The token of the group's native header row (macOS): a hash of the group's anchor panel with
+    /// `DefaultHasher::new()`, whose keys are fixed, so the token is stable across passes and unique per
+    /// group. The anchor names the group in the dock model — the floats use the model window id the same
+    /// way — and the same anchor hashes to the same token wherever the group is docked.
+    #[cfg(target_os = "macos")]
+    fn native_token(&self) -> u64 {
+        use std::hash::Hasher as _;
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.anchor.hash(&mut hasher);
+        hasher.finish()
+    }
+
+    /// The layout the native row shows for the group (macOS): `Column` with the chevron in a dock column
+    /// ([`ZoneRule::Column`], a Start/End side dock), `Row` without one in the docked tree beside the canvas
+    /// ([`ZoneRule::Row`] and [`ZoneRule::Frame`], the rows the tree's Top/Bottom splits hold).
+    #[cfg(target_os = "macos")]
+    fn native_layout(&self) -> crate::runtime::windows::HeaderLayout {
+        match self.zones {
+            ZoneRule::Column => crate::runtime::windows::HeaderLayout::Column,
+            _ => crate::runtime::windows::HeaderLayout::Row,
+        }
+    }
+
+    /// Drives the group's native header row (macOS), once per real pass from the header step: drains the
+    /// row's outcomes into `reported`, attaches the row at the band's rect inside the root window where it
+    /// is not attached yet (until then the egui header row stays), re-syncs it each pass as the dock layout
+    /// moves the band, and detaches the rows of groups that stopped showing.
+    #[cfg(target_os = "macos")]
+    fn drive_native_header(&mut self, ui: &Ui, cx: &BodyCx<'_>) {
+        use crate::runtime::windows::{
+            NativeOutcome, PALETTE_HEADER_HEIGHT, attach_docked_header, detach_palette_header, drain_palette_outcomes_for, palette_header_attached,
+            update_docked_header,
+        };
+        // A docked row pins inside the root window; a group shown in another viewport keeps its egui header.
+        if ui.ctx().viewport_id() != egui::ViewportId::ROOT {
+            return;
+        }
+        let token = self.native_token();
+        for outcome in drain_palette_outcomes_for(token) {
+            match outcome {
+                NativeOutcome::Close => self.reported.native_close = true,
+                NativeOutcome::Chevron => self.reported.native_chevron = true,
+                NativeOutcome::TearAway { press, mouse } => self.reported.native_tear = Some((press, mouse)),
+                // A docked row reports no band-drag drop; only a float's row runs the drag session.
+                NativeOutcome::Drag(_) => {}
+            }
+        }
+        // The band's rect in the root window's egui points, top-left origin: the header region's top
+        // `PALETTE_HEADER_HEIGHT` points. A docked group shows in the root window, so its rect is already in
+        // the root's points.
+        let rect = [cx.rect.min.x, cx.rect.min.y, cx.rect.width(), PALETTE_HEADER_HEIGHT];
+        let title = cx.env.resolve(&cx.label());
+        let layout = self.native_layout();
+        if palette_header_attached(token) {
+            // The column's collapsed flag does not reach the group, so the chevron keeps its expanded glyph.
+            update_docked_header(token, title.as_str(), layout, false, rect);
+        } else {
+            attach_docked_header(ui.ctx(), token, title.as_str(), layout, rect);
+        }
+        // Mark the row shown this frame, and detach the rows of groups that did not show in the previous
+        // frame either: their group left the dock, so its row goes with it.
+        let frame = ui.ctx().cumulative_frame_nr();
+        let slot = crate::runtime::memory::global("craft_ui_panels.dock.native_header", ());
+        crate::runtime::memory::with_session(ui.ctx(), slot, |seen: &mut NativeDockedSeen| {
+            seen.0.insert(token, frame);
+            let gone: Vec<u64> = seen.0.iter().filter(|(_, at)| *at + 1 < frame).map(|(token, _)| *token).collect();
+            for token in gone {
+                seen.0.remove(&token);
+                detach_palette_header(token);
+            }
+        });
     }
 }
 
@@ -1098,6 +1240,15 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
     /// strips did; beside [`PanelTabLook::Pill`], [`PanelTabLook::PillCaption`], [`PanelTabLook::Block`] and
     /// [`PanelTabLook::Underline`] tabs, in the strip's middle.
     fn parts(&mut self, rect: Rect, cx: &mut PartsCx<'_, Self>) {
+        self.native_shown = self.native_row_attached();
+        // A native header row (macOS) standing for the egui header this pass: no band, menu or buttons are
+        // declared — the row's own press starts the tear-away and its clicks come back as outcomes — and
+        // the header's height is the reserved band's.
+        #[cfg(target_os = "macos")]
+        if self.native_shown {
+            self.centered_header_height = Some(crate::runtime::windows::PALETTE_HEADER_HEIGHT);
+            return;
+        }
         if self.tabs_hidden {
             let tooltip = cx.words::<DockWords>().show_tabs.clone();
             let _ = cx
@@ -1529,6 +1680,12 @@ impl<P: Clone + PartialEq + Debug + Hash + Send + Sync + 'static> Component for 
             grip,
             show_tabs,
             overflow,
+            #[cfg(target_os = "macos")]
+            native_tear: self.reported.native_tear,
+            #[cfg(target_os = "macos")]
+            native_close: self.reported.native_close,
+            #[cfg(target_os = "macos")]
+            native_chevron: self.reported.native_chevron,
         }
     }
 }
@@ -1547,6 +1704,12 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
     /// with the width the header last handed forward for them; before it has, they count as none.
     fn header_parts(&self, cx: &MeasureCx<'_, Self>) -> HeaderParts {
         if self.tabs_hidden {
+            return HeaderParts::NONE;
+        }
+        // A native header row (macOS) standing for the egui header takes no room for the band and buttons:
+        // the row is pinned over the band in the root window.
+        #[cfg(target_os = "macos")]
+        if self.native_row_attached() {
             return HeaderParts::NONE;
         }
         let menu = self.menu_room(cx);
@@ -1593,6 +1756,22 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
         let started = drop::started(&cx.env);
         // The group's layer is known here, where it paints.
         self.register(ui.ctx(), ui.layer_id());
+        // The native header row (macOS) is driven from the header's real run, once per pass: it drains the
+        // row's outcomes, attaches it at the band's rect where it is not attached yet, and re-syncs it.
+        #[cfg(target_os = "macos")]
+        if self.native_header_enabled() && !ui.is_sizing_pass() && !crate::runtime::measure::active(ui.ctx()) {
+            self.drive_native_header(ui, cx);
+        }
+        // Where the native row stands for the header (macOS), the header reserves the band's height and
+        // draws no egui row: the row is pinned over the band in the root window, and the band's surface is
+        // the header region's own fill.
+        #[cfg(target_os = "macos")]
+        if self.native_shown {
+            ui.set_min_height(crate::runtime::windows::PALETTE_HEADER_HEIGHT);
+            self.show_strip(ui, cx);
+            self.tabs_bottom = Some(ui.min_rect().bottom());
+            return;
+        }
         let mut extra = self.extra.take();
         let env = crate::runtime::env::Env::of(ui);
         let rtl = env.direction.is_rtl();

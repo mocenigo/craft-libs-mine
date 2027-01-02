@@ -69,8 +69,9 @@ pub(crate) use native::script_x11_root;
 pub use native::{WindowAction, act, double_click_action};
 #[cfg(target_os = "macos")]
 pub use palette::{
-    PALETTE_HEADER_HEIGHT, attach_palette_header, detach_palette_header, drain_palette_outcomes_for, palette_header_attached,
-    set_palette_header_colors, update_palette_header,
+    PALETTE_HEADER_HEIGHT, arm_continuation_if_pending, attach_docked_header, attach_palette_header, detach_palette_header,
+    drain_palette_outcomes_for, note_pending_tear, palette_header_attached, set_palette_header_colors, update_docked_header,
+    update_palette_header,
 };
 #[cfg(target_os = "macos")]
 pub use craft_window::{BandDrop, CloseColors, DockSide, HeaderLayout, NativeOutcome};

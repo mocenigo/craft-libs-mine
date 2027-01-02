@@ -22,6 +22,8 @@ use objc2_app_kit::{
 };
 use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 
+use crate::utility_drag::left_mouse_down;
+
 /// The same object reference with its pointee type erased, as the reference's `as_any` helper does.
 ///
 /// # Safety
@@ -537,6 +539,7 @@ struct UtilityHeaderIvars {
     title_leading_after_close: RefCell<Option<Retained<NSLayoutConstraint>>>,
     title_leading_after_chevron: RefCell<Option<Retained<NSLayoutConstraint>>>,
     on_press: RefCell<Option<Box<dyn Fn()>>>,
+    press_armed: Cell<bool>,
 }
 
 define_class!(
@@ -566,6 +569,23 @@ define_class!(
                 on_press();
             }
         }
+
+        /// A drag that started on a docked header continues on the row of the float that appears
+        /// under the cursor: while the row is armed and the left button is held, the first drag
+        /// event disarms and fires the same `on_press` as `mouseDown`. When not armed, the row
+        /// behaves exactly as before.
+        #[unsafe(method(mouseDragged:))]
+        fn mouse_dragged(&self, event: &NSEvent) {
+            if self.ivars().press_armed.get() && left_mouse_down() {
+                self.ivars().press_armed.set(false);
+                if let Some(on_press) = self.ivars().on_press.borrow().as_ref() {
+                    on_press();
+                }
+            } else {
+                // SAFETY: super's implementation has no additional requirements.
+                let _: () = unsafe { msg_send![super(self), mouseDragged: event] };
+            }
+        }
     }
 );
 
@@ -592,6 +612,7 @@ impl UtilityHeaderView {
             title_leading_after_close: RefCell::new(None),
             title_leading_after_chevron: RefCell::new(None),
             on_press: RefCell::new(Some(on_press)),
+            press_armed: Cell::new(false),
         });
         // SAFETY: superclass init matches, called once on the allocated subclass.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -649,6 +670,13 @@ impl UtilityHeaderView {
             pin.setActive(true);
         }
     }
+
+    /// Arms the press: the next drag event while the left button is held fires `on_press`, so a
+    /// drag that started on a docked header continues on the row of the float that appears under
+    /// the cursor.
+    fn arm_press(&self) {
+        self.ivars().press_armed.set(true);
+    }
 }
 
 /// A native utility-palette header row, ported from the MultiTabbed reference's panel header: one
@@ -685,6 +713,13 @@ impl UtilityHeader {
     /// Applies where the palette sits, moving the title and showing or hiding the chevron.
     pub fn set_layout(&self, layout: HeaderLayout) {
         self.view.set_layout(layout);
+    }
+
+    /// Arms the press: the next drag event on the row while the left button is held fires
+    /// `on_press`, so a drag that started on a docked header continues on the row of the float
+    /// that appears under the cursor.
+    pub fn arm_press(&self) {
+        self.view.arm_press();
     }
 
     /// Sets the chevron glyph: down while shown, right while collapsed.

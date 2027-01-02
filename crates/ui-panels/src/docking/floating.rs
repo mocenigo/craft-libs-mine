@@ -647,6 +647,8 @@ impl<'a> FloatingGroup<'a> {
                     NativeOutcome::Drag(drop) => self.native_drop = Some(NativeDrop::of(drop)),
                     // A floating row shows no chevron; a docked one is wired with its column.
                     NativeOutcome::Chevron => {}
+                    // Tear-away outcomes belong to docked rows; a float never receives one.
+                    NativeOutcome::TearAway { .. } => {}
                 }
             }
             if palette_header_attached(token) {
@@ -698,6 +700,10 @@ impl<'a> FloatingGroup<'a> {
                 crate::runtime::windows::HeaderLayout::Floating,
                 false,
             );
+            // A tear of a docked palette that floated this pass leaves its drag in flight: when a tear is
+            // pending, arm the row, so the held press continues the drag on this new float's header — the
+            // row's `on_press` then runs the band drag session for the window.
+            crate::runtime::windows::arm_continuation_if_pending(token);
         }
         shown.output.forwarded_events = keys;
         shown.output.forwarded_modifiers = shown_modifiers;

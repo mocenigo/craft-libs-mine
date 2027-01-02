@@ -3459,6 +3459,58 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         }
     }
 
+    /// Maps a docked group's native header row reports (macOS, [`DockConfig::native_headers`]) to the actions
+    /// the egui header's parts make: the close button, the column chevron and the drag-tear. The row is
+    /// attached over the top of the group's rect, so its band is the rect's top
+    /// [`PALETTE_HEADER_HEIGHT`](crate::runtime::windows::PALETTE_HEADER_HEIGHT) points. Kept out of
+    /// [`Pass::group`] to hold that function's cognitive complexity under the lint's limit.
+    #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
+    fn native_header_actions(
+        &mut self,
+        scene: &Scene<'_, P>,
+        body: &mut BodyCx<'_>,
+        output: &DockGroupOutput,
+        members: &[P],
+        anchor: &P,
+        look: &Look,
+        rect: Rect,
+        space: &FloatSpace<P>,
+        shown: &P,
+    ) {
+        // The close button heads the whole palette: in a flyout it dismisses the flyout, as the egui
+        // header's double arrow does; docked, it closes the group, as Close Panel Group does, when every
+        // panel of it may close.
+        if output.native_close {
+            if look.flyout.is_some() {
+                body.request_close_as(CloseReason::Activated);
+                self.flyout_collapsed = true;
+            } else if members.iter().all(|panel| scene.permissions(panel).closable) {
+                self.report.actions.push(Action::close_group(anchor.clone()).into());
+            }
+        }
+        // The chevron is the column's: collapse or expand the column the group is docked in, as the double
+        // arrow of the docked column's own bar does (`column_work`'s `arrow`), not the group's own minimize,
+        // which the egui band's double click reports as `toggle_minimized`.
+        if output.native_chevron
+            && let Some(place) = scene.layout.place(anchor)
+            && let Some(column) = scene.layout.column(&place)
+            && let Some(first) = column.panels().next()
+        {
+            let action = self.arrow(column, first, !column.iconic);
+            self.report.actions.extend(action.into_iter().map(Proposed::from));
+        }
+        // A drag past the threshold on the row tore the group off: float the whole group under the cursor
+        // with the grab offset kept, and note the press so the float's own header, attached when the new
+        // window's group shows, arms and continues the in-flight drag.
+        if let Some(tear) = output.native_tear
+            && let Some(action) = native_tear_float(&output.response.ctx, &|panel| scene.permissions(panel), members, anchor, rect, space, tear)
+        {
+            self.float_open(shown, action);
+            crate::runtime::windows::note_pending_tear(tear.0);
+        }
+    }
+
     /// One group, by the host's `group_view` when it takes the group, else as a `DockGroup` over the host's panels:
     /// shown in a rect, or measured at a width the way it would show, returning its height, or at its content's size
     /// ([`GroupRun::Ideal`]), returning its width.
@@ -3607,6 +3659,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 .source_key(&source_key)
                 .dock(dock)
                 .zones(zones)
+                // The native header row (macOS) replaces the egui one when the config asks for it; the group
+                // attaches it over its top band and reports the row's outcomes through its output.
+                .native_headers(scene.config.native_headers)
                 .movable(scene.permissions(shown).movable)
                 .tab_menu(tab.clone())
                 .panel_menu_shown(*hosted || scene.config.panel_menu_always || panels.borrow().panel_menu_button(&members[at]))
@@ -3896,6 +3951,14 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             };
             (panel, action)
         });
+        // A docked group's native header row (macOS, [`DockConfig::native_headers`]) reports its close button,
+        // chevron and drag-tear in `output`'s native fields; the mapping lives in `native_header_actions` to
+        // hold this function's cognitive complexity under the lint's limit. It runs before `output`'s document
+        // vectors are consumed below, which partially move it.
+        #[cfg(target_os = "macos")]
+        if scene.config.native_headers {
+            self.native_header_actions(scene, body, &output, members, anchor, &look, rect, &space, shown);
+        }
         // A document's tab shows its panel, as the panel's own tab does, and names the document to the host.
         let document = output.picked_document.and_then(|(key, document)| Some((scene.panel(key)?, document)));
         let clicked = output.picked.and_then(|key| scene.panel(key)).or(document.map(|(panel, _)| panel));
@@ -5875,6 +5938,56 @@ fn native_drop_action<P: Clone + Eq + Hash>(
     let skip = |panel: &P| moved.contains(panel);
     let target = layout.edge_anchor(layout.edge_narrows(side, &protected), &protected, &skip)?;
     Some(Action::move_window(anchor.clone(), Target::at(target, DockPlacement::Edge(side))))
+}
+
+/// Converts `at`, a raw AppKit screen point — bottom-left origin, in the primary screen's points, as a native
+/// header row's callbacks report the press and the cursor — into the running window's egui points: the space
+/// the area's rects, the group bands and the floating layout's are in. The y-flip against the primary screen's
+/// height is the platform's own conversion of AppKit's pointer (craft-window's `desktop_pointer`), and the rest
+/// follows [`WindowHost::facts`]: the desktop's points at the interface zoom, from the window's corner — on
+/// macOS every window's points are the desktop's, so no per-window scale enters. `None` while the running
+/// window has not reported its place, or no monitor is listed. macOS only.
+#[cfg(target_os = "macos")]
+fn appkit_point(ctx: &Context, at: [f64; 2]) -> Option<Pos2> {
+    let host = WindowHost::of(ctx);
+    let window = host.facts(ctx.viewport_id())?;
+    // The primary monitor lies at the desktop's origin; AppKit measures the desktop from its bottom-left
+    // corner, y up, in points, so the flip height is its pixels over its scale.
+    let primary = host.monitors().into_iter().find(|monitor| monitor.pos_px == [0, 0] && monitor.scale > 0.0)?;
+    let height = f64::from(primary.size_px[1]) / f64::from(primary.scale);
+    let zoom = f64::from(ctx.zoom_factor());
+    let desktop = Pos2::new((at[0] / zoom) as f32, ((height - at[1]) / zoom) as f32);
+    Some(desktop - window.inner.min.to_vec2())
+}
+
+/// The action a native header row's tear-away makes: float the whole group under the cursor, keeping the
+/// grab offset — the point of the header band the press grabbed stays under the cursor, as the reference's
+/// drag session keeps it. The band is the group rect's top [`PALETTE_HEADER_HEIGHT`](crate::runtime::windows::PALETTE_HEADER_HEIGHT)
+/// points, where the row is attached. `None` when any panel of the group may not move or float, or while the
+/// screen points cannot be converted ([`appkit_point`]). macOS only.
+#[cfg(target_os = "macos")]
+fn native_tear_float<P: Clone + Eq + Hash>(
+    ctx: &Context,
+    permissions: &dyn Fn(&P) -> Permissions,
+    members: &[P],
+    anchor: &P,
+    rect: Rect,
+    space: &FloatSpace<P>,
+    tear: ([f64; 2], [f64; 2]),
+) -> Option<Action<P>> {
+    if !members.iter().all(|panel| {
+        let rights = permissions(panel);
+        rights.movable && rights.floatable
+    }) {
+        return None;
+    }
+    let at_press = appkit_point(ctx, tear.0)?;
+    let at_mouse = appkit_point(ctx, tear.1)?;
+    let band = Rect::from_min_size(rect.min, Vec2::new(rect.width(), crate::runtime::windows::PALETTE_HEADER_HEIGHT));
+    let grab = at_press - band.min;
+    let size = space.size_of(&DragUnit::Group(anchor.clone()), Some(rect.size()));
+    let min = (at_mouse - grab).min(space.area.max - size).max(space.area.min);
+    Some(Action::move_group(anchor.clone(), Target::float(Rect::from_min_size(min, size))))
 }
 
 /// The splits whose size `to` changes from `from`, each with its path from the root, where both trees split alike.

@@ -91,11 +91,13 @@ pub use lock_state::{CapsLockWatch, watch_caps_lock};
 pub use menu::{Document, MenuEntry, WindowMenu};
 #[cfg(all(feature = "appkit", target_os = "macos"))]
 pub use craft_appkit::utility_host::{
-    AttachedHeader, NativeOutcome, attach_float_header, drain_outcomes, drain_outcomes_for, push_outcome, register_header,
-    unregister_header, with_header,
+    AttachedHeader, NativeOutcome, attach_float_header, attach_header_at, drain_outcomes, drain_outcomes_for, push_outcome,
+    register_header, unregister_header, with_header,
 };
 #[cfg(all(feature = "appkit", target_os = "macos"))]
-pub use craft_appkit::utility_drag::{BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, accent_color, run_band_drag};
+pub use craft_appkit::utility_drag::{
+    BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, TearPress, accent_color, left_mouse_down, run_band_drag, watch_tear_press,
+};
 #[cfg(all(feature = "appkit", target_os = "macos"))]
 pub use craft_appkit::utility_panel::{CloseColors, HeaderLayout};
 

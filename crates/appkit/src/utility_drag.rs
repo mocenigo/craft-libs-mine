@@ -9,6 +9,11 @@
 //! click and docks nothing; a fresh press that arrives before the release (the release went to
 //! another app) is handed back to AppKit. Windows are found by title, as the rest of the window
 //! library does on macOS, so two windows with one title are indistinguishable here.
+//!
+//! [`watch_tear_press`] is the same modal loop without the window movement, for a press on a
+//! docked palette's header row: it reports the moment the pointer moves past the threshold while
+//! the button is still held, so the caller can tear the palette away as a float and let the drag
+//! continue on it. [`left_mouse_down`] reads the button state such a continuation needs.
 
 use objc2::MainThreadMarker;
 use objc2::MainThreadOnly;
@@ -122,6 +127,95 @@ pub struct BandDrag<'a> {
     /// How far the pointer must move, in points, before the press counts as a drag rather than a
     /// click.
     pub threshold: f64,
+    /// The screen point the press began at, in raw AppKit coordinates (bottom-left origin), when
+    /// the drag may start late — the pointer already moved since the press: the moved latch starts
+    /// at `already_moved` and the threshold is measured from this point instead of the entry-time
+    /// mouse location. The grab offset still comes from the entry-time pointer against the window
+    /// frame, so a late start causes no jump. `None` measures the threshold from the entry-time
+    /// location, as before.
+    pub start: Option<[f64; 2]>,
+    /// The moved latch's initial value when `start` is `Some`. Ignored when `start` is `None`,
+    /// which always starts unmoved.
+    pub already_moved: bool,
+}
+
+/// Whether the left mouse button is currently held down: bit 0 of `NSEvent.pressedMouseButtons`.
+/// Call on the main thread, where AppKit tracks the buttons.
+pub fn left_mouse_down() -> bool {
+    NSEvent::pressedMouseButtons() & 1 != 0
+}
+
+/// What a watched tear press ended as, from [`watch_tear_press`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum TearPress {
+    /// The button came up without the pointer having moved past the threshold: a plain click.
+    Click,
+    /// The pointer moved past the threshold while the button was still held: a drag that should
+    /// tear the palette away as a float. The watch loop exits immediately, with the button still
+    /// down, so the caller's side can float the palette under the cursor.
+    Drag {
+        /// Where the press began, in raw AppKit screen points (bottom-left origin).
+        start: [f64; 2],
+        /// Where the threshold was crossed, in raw AppKit screen points (bottom-left origin).
+        mouse: [f64; 2],
+    },
+    /// A fresh press arrived before the release came (the release went to another app); the press
+    /// was handed back to AppKit.
+    LostRelease,
+    /// The loop could not run: off the main thread.
+    Unavailable,
+}
+
+/// Runs the modal tracking loop of a tear press and reports what the press ended as. Call it on the
+/// main thread from inside a header row's `mouseDown`, with the button held: like
+/// [`run_band_drag`], the loop blocks the caller and takes the press's drag and release events in
+/// AppKit's event-tracking run-loop mode (`nextEventMatchingMask` with the drag, release and
+/// fresh-press mask, dequeuing). The entry mouse location is the press's start; a drag event whose
+/// Chebyshev distance from it exceeds `threshold` returns [`TearPress::Drag`] immediately — the
+/// button is still held, so the caller can float the palette and let the drag continue on it. A
+/// release before the threshold returns [`TearPress::Click`]; a fresh press (the previous release
+/// went to another app) is handed back to AppKit with `sendEvent` and returns
+/// [`TearPress::LostRelease`]. Off the main thread the loop cannot run and returns
+/// [`TearPress::Unavailable`]. All screen points are raw `NSEvent::mouseLocation` values (AppKit's
+/// bottom-left origin); they are not flipped.
+pub fn watch_tear_press(threshold: f64) -> TearPress {
+    let Some(mtm) = MainThreadMarker::new() else { return TearPress::Unavailable };
+    let app = NSApplication::sharedApplication(mtm);
+    let start = NSEvent::mouseLocation();
+    let mask = NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp | NSEventMask::LeftMouseDown;
+    let until = NSDate::distantFuture();
+    // The tracking run-loop mode by string value, as in `run_band_drag`: run-loop modes compare by
+    // string value, and the repo's established safe pattern for AppKit constant strings is
+    // `NSString::from_str`.
+    let mode = NSString::from_str("NSEventTrackingRunLoopMode");
+    loop {
+        let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, true) else {
+            continue;
+        };
+        match event.r#type() {
+            NSEventType::LeftMouseDragged => {
+                let mouse = NSEvent::mouseLocation();
+                if moved_past(start, mouse, threshold) {
+                    // The button is still held: report the tear now, not on release.
+                    return TearPress::Drag { start: [start.x, start.y], mouse: [mouse.x, mouse.y] };
+                }
+            }
+            NSEventType::LeftMouseUp => return TearPress::Click,
+            NSEventType::LeftMouseDown => {
+                // The previous release never arrived (it was delivered to another app): end the loop
+                // and let the fresh press go through normal dispatch.
+                app.sendEvent(&event);
+                return TearPress::LostRelease;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether the pointer at `current` has moved past `threshold` from `start`, in Chebyshev distance
+/// — the greater of the two axis distances — in points.
+fn moved_past(start: NSPoint, current: NSPoint, threshold: f64) -> bool {
+    (current.x - start.x).abs().max((current.y - start.y).abs()) > threshold
 }
 
 /// Runs the modal tracking loop of a band drag and reports where the button came up. Call it on
@@ -135,10 +229,12 @@ pub fn run_band_drag(drag: &BandDrag) -> BandDrop {
     let Some(float) = window_titled(&app, drag.float).filter(|window| window.isVisible()) else {
         return BandDrop::Unavailable;
     };
-    let start = NSEvent::mouseLocation();
+    let entry = NSEvent::mouseLocation();
     let frame = float.frame();
-    // The grabbed point stays under the pointer, as the reference implementation keeps it.
-    let grab = (start.x - frame.origin.x, start.y - frame.origin.y);
+    // The grabbed point stays under the pointer, as the reference implementation keeps it. The grab
+    // offset comes from the entry-time pointer against the window frame, so a drag that starts
+    // late (a `start` point from an earlier press) causes no jump.
+    let grab = (entry.x - frame.origin.x, entry.y - frame.origin.y);
     let mask = NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp | NSEventMask::LeftMouseDown;
     let until = NSDate::distantFuture();
     // The tracking run-loop mode by string value, not the extern static `NSEventTrackingRunLoopMode`:
@@ -146,7 +242,10 @@ pub fn run_band_drag(drag: &BandDrag) -> BandDrop {
     // the repo's established safe pattern for AppKit constant strings is `NSString::from_str`.
     // Empirically confirmed: the loop receives the drag events and ends on the button's release.
     let mode = NSString::from_str("NSEventTrackingRunLoopMode");
-    let mut moved = false;
+    // The threshold is measured from the press's start point when the drag carries one, else from
+    // the entry-time location; with a `start` the latch may also begin already moved.
+    let start = drag.start.map_or(entry, |[x, y]| NSPoint::new(x, y));
+    let mut moved = drag.start.is_some() && drag.already_moved;
     let mut highlight = Highlight::new(drag.highlight_color);
     loop {
         let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, true) else {
@@ -155,7 +254,7 @@ pub fn run_band_drag(drag: &BandDrag) -> BandDrop {
         match event.r#type() {
             NSEventType::LeftMouseDragged => {
                 let mouse = NSEvent::mouseLocation();
-                if !moved && (mouse.x - start.x).abs().max((mouse.y - start.y).abs()) > drag.threshold {
+                if !moved && moved_past(start, mouse, drag.threshold) {
                     moved = true;
                 }
                 float.setFrameOrigin(NSPoint::new(mouse.x - grab.0, mouse.y - grab.1));
@@ -416,7 +515,28 @@ mod tests {
     #[test]
     fn the_loop_does_not_run_off_the_main_thread() {
         // Tests run on their own threads, never the main one, so the loop must refuse.
-        let drag = BandDrag { float: "palette", hosts: &[], highlight_color: [0.0; 4], threshold: 10.0 };
+        let drag = BandDrag { float: "palette", hosts: &[], highlight_color: [0.0; 4], threshold: 10.0, start: None, already_moved: false };
         assert_eq!(run_band_drag(&drag), BandDrop::Unavailable);
+        // A late-starting drag refuses the same way.
+        let late =
+            BandDrag { float: "palette", hosts: &[], highlight_color: [0.0; 4], threshold: 10.0, start: Some([1.0, 2.0]), already_moved: true };
+        assert_eq!(run_band_drag(&late), BandDrop::Unavailable);
+    }
+
+    #[test]
+    fn the_tear_watch_refuses_off_the_main_thread() {
+        assert_eq!(watch_tear_press(10.0), TearPress::Unavailable);
+    }
+
+    #[test]
+    fn the_threshold_is_chebyshev_from_the_start_point() {
+        let start = NSPoint::new(100.0, 100.0);
+        // Within the threshold on both axes: not moved.
+        assert!(!moved_past(start, NSPoint::new(110.0, 110.0), 10.0));
+        // Past on one axis only: moved.
+        assert!(moved_past(start, NSPoint::new(111.0, 105.0), 10.0));
+        assert!(moved_past(start, NSPoint::new(89.0, 100.0), 10.0));
+        // The greater axis decides: 10 in x and 11 in y is past.
+        assert!(moved_past(start, NSPoint::new(110.0, 111.0), 10.0));
     }
 }

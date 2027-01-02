@@ -3,7 +3,10 @@
 //! [`attach_float_header`] finds an app window and pins the ported [`UtilityHeader`](crate::utility_panel::UtilityHeader)
 //! row to the top of its content view, above the app's own rendering, so the palette shows one
 //! native header — the close button, the column-only chevron and the title — instead of an
-//! app-drawn title row. The window is found by its title; when several windows share the title,
+//! app-drawn title row. [`attach_header_at`] pins the same row at an arbitrary rect inside the
+//! content view instead, for a docked palette whose header sits in the dock's own column or row,
+//! keeping the four placement constraints so a per-pass re-sync can move the row. The window is
+//! found by its title; when several windows share the title,
 //! the one whose content area starts at the given client origin is taken, and the attach fails
 //! while the match is not exactly one window (the caller tries again later). Two windows with one
 //! title at one origin remain indistinguishable, as everywhere else in the window library.
@@ -34,16 +37,39 @@ unsafe fn as_any<T: Message + ?Sized>(obj: &T) -> &AnyObject {
     unsafe { &*(std::ptr::from_ref(obj) as *const AnyObject) }
 }
 
-/// A native header row attached to an app window's top band. Dropping it does not detach the row;
+/// A native header row attached to an app window. Dropping it does not detach the row;
 /// call [`detach`](Self::detach) to remove it.
 pub struct AttachedHeader {
     header: UtilityHeader,
+    /// The row's four placement constraints — leading, top, width, height, in `rect` component
+    /// order — when it was pinned at an arbitrary rect by [`attach_header_at`], kept so
+    /// [`set_rect`](Self::set_rect) can re-sync them. `None` when the row is pinned to the window's
+    /// top band by [`attach_float_header`].
+    rect_constraints: Option<[Retained<NSLayoutConstraint>; 4]>,
 }
 
 impl AttachedHeader {
     /// Applies where the palette sits, moving the title and showing or hiding the chevron.
     pub fn set_layout(&self, layout: HeaderLayout) {
         self.header.set_layout(layout);
+    }
+
+    /// Arms the press: the next drag event on the row while the left button is held fires
+    /// `on_press`, so a drag that started on a docked header continues on the row of the float
+    /// that appears under the cursor.
+    pub fn arm_press(&self) {
+        self.header.arm_press();
+    }
+
+    /// Re-pins the row to `rect` — `[x, y, width, height]` in the content view's logical points,
+    /// flipped (top-left origin, y down from the content top) — by updating the four placement
+    /// constraints' constants, for a per-pass re-sync as the dock layout changes. Does nothing when
+    /// the row was attached to the top band rather than at a rect.
+    pub fn set_rect(&self, rect: [f64; 4]) {
+        let Some(constraints) = &self.rect_constraints else { return };
+        for (constraint, constant) in constraints.iter().zip(rect) {
+            constraint.setConstant(constant);
+        }
     }
 
     /// Sets the chevron glyph: down while shown, right while collapsed.
@@ -115,7 +141,92 @@ pub fn attach_float_header(
         ];
         NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&pins));
     }
-    Some(AttachedHeader { header })
+    Some(AttachedHeader { header, rect_constraints: None })
+}
+
+/// Attaches a native header row titled `title` at `rect` inside the app window titled
+/// `window_title`. The window is picked exactly as [`attach_float_header`] picks it — by title,
+/// disambiguated by `client_origin` when several share the title, `None` while the match is not
+/// exactly one window — and `None` also off the main thread, where no AppKit view may be created.
+///
+/// `rect` is `[x, y, width, height]` in the content view's logical points, flipped (top-left
+/// origin, y down from the content top). Unlike the top-band attach, which pins the row's leading,
+/// trailing and top edges, this pins its leading, top, width and height attributes to the four
+/// constants, and the four constraints are kept on the returned header so a per-pass re-sync as
+/// the dock layout changes can move the row with [`AttachedHeader::set_rect`]. `on_close` and
+/// `on_chevron` fire from the buttons, `on_press` from a press on the row itself, where the caller
+/// starts the tear-away drag session.
+pub fn attach_header_at(
+    window_title: &str,
+    client_origin: Option<[i32; 2]>,
+    rect: [f64; 4],
+    title: &str,
+    on_close: impl Fn() + 'static,
+    on_chevron: impl Fn() + 'static,
+    on_press: impl Fn() + 'static,
+) -> Option<AttachedHeader> {
+    let mtm = MainThreadMarker::new()?;
+    let app = NSApplication::sharedApplication(mtm);
+    let window = pick_window(&app, window_title, client_origin)?;
+    let header = UtilityHeader::new(title, on_close, on_chevron, on_press)?;
+    let content = window.contentView()?;
+    content.addSubview(header.view());
+    // SAFETY: pins between the header and its own superview only.
+    let constraints = unsafe { pin_rect(as_any(header.view()), as_any(&*content), rect) };
+    NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(&constraints));
+    Some(AttachedHeader { header, rect_constraints: Some(constraints) })
+}
+
+/// The four constraints pinning `view` to `rect` inside `host`: leading = x, top = y, width = w,
+/// height = h, in the order of `rect`'s components, so the caller can re-sync them by index.
+///
+/// # Safety
+///
+/// AppKit requires both views to share a hierarchy; the caller guarantees it.
+unsafe fn pin_rect(view: &AnyObject, host: &AnyObject, rect: [f64; 4]) -> [Retained<NSLayoutConstraint>; 4] {
+    let [x, y, w, h] = rect;
+    // SAFETY: the caller guarantees the hierarchy; each pin relates `view` to its superview only,
+    // or to nothing for the size pins.
+    unsafe {
+        [
+            NSLayoutConstraint::constraintWithItem_attribute_relatedBy_toItem_attribute_multiplier_constant(
+                view,
+                NSLayoutAttribute::Leading,
+                NSLayoutRelation::Equal,
+                Some(host),
+                NSLayoutAttribute::Leading,
+                1.0,
+                x,
+            ),
+            NSLayoutConstraint::constraintWithItem_attribute_relatedBy_toItem_attribute_multiplier_constant(
+                view,
+                NSLayoutAttribute::Top,
+                NSLayoutRelation::Equal,
+                Some(host),
+                NSLayoutAttribute::Top,
+                1.0,
+                y,
+            ),
+            NSLayoutConstraint::constraintWithItem_attribute_relatedBy_toItem_attribute_multiplier_constant(
+                view,
+                NSLayoutAttribute::Width,
+                NSLayoutRelation::Equal,
+                None,
+                NSLayoutAttribute::NotAnAttribute,
+                1.0,
+                w,
+            ),
+            NSLayoutConstraint::constraintWithItem_attribute_relatedBy_toItem_attribute_multiplier_constant(
+                view,
+                NSLayoutAttribute::Height,
+                NSLayoutRelation::Equal,
+                None,
+                NSLayoutAttribute::NotAnAttribute,
+                1.0,
+                h,
+            ),
+        ]
+    }
 }
 
 /// The window titled `title`, disambiguated by `client_origin` when several share the title.
@@ -160,6 +271,16 @@ pub enum NativeOutcome {
     Chevron,
     /// A press on the header row ran the drag session and ended thus.
     Drag(BandDrop),
+    /// A press on a docked header's row moved past the tear threshold while the button was still
+    /// held, as [`watch_tear_press`](crate::utility_drag::watch_tear_press) reported: the palette
+    /// should tear away as a float. The points are raw AppKit screen points (bottom-left origin),
+    /// straight from the watch.
+    TearAway {
+        /// Where the press began, in raw AppKit screen points (bottom-left origin).
+        press: [f64; 2],
+        /// Where the threshold was crossed, in raw AppKit screen points (bottom-left origin).
+        mouse: [f64; 2],
+    },
 }
 
 thread_local! {
