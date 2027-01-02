@@ -54,13 +54,6 @@ impl AttachedHeader {
         self.header.set_layout(layout);
     }
 
-    /// Arms the press: the next drag event on the row while the left button is held fires
-    /// `on_press`, so a drag that started on a docked header continues on the row of the float
-    /// that appears under the cursor.
-    pub fn arm_press(&self) {
-        self.header.arm_press();
-    }
-
     /// Re-pins the row to `rect` — `[x, y, width, height]` in the content view's logical points,
     /// flipped (top-left origin, y down from the content top) — by updating the four placement
     /// constraints' constants, for a per-pass re-sync as the dock layout changes. Does nothing when

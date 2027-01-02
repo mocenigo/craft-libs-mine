@@ -96,7 +96,8 @@ pub use craft_appkit::utility_host::{
 };
 #[cfg(all(feature = "appkit", target_os = "macos"))]
 pub use craft_appkit::utility_drag::{
-    BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, TearPress, accent_color, left_mouse_down, run_band_drag, watch_tear_press,
+    BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, TearPress, accent_color, continue_band_drag_on_next_move, left_mouse_down,
+    run_band_drag, watch_tear_press,
 };
 #[cfg(all(feature = "appkit", target_os = "macos"))]
 pub use craft_appkit::utility_panel::{CloseColors, HeaderLayout};

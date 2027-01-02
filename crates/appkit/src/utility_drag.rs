@@ -15,12 +15,14 @@
 //! the button is still held, so the caller can tear the palette away as a float and let the drag
 //! continue on it. [`left_mouse_down`] reads the button state such a continuation needs.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::ptr::NonNull;
 
+use block2::RcBlock;
 use objc2::MainThreadMarker;
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
-use objc2::runtime::NSObjectProtocol;
+use objc2::runtime::{AnyObject, NSObjectProtocol};
 use objc2::{define_class, msg_send, ClassType, DefinedClass};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSColorSpace, NSEvent, NSEventMask, NSEventType, NSView, NSWindow,
@@ -221,6 +223,87 @@ pub fn watch_tear_press(threshold: f64) -> TearPress {
 /// — the greater of the two axis distances — in points.
 fn moved_past(start: NSPoint, current: NSPoint, threshold: f64) -> bool {
     (current.x - start.x).abs().max((current.y - start.y).abs()) > threshold
+}
+
+// The local event monitor continuing a torn-away drag, if one is installed. A new call replaces
+// any previous monitor, so a press that never produced another event cannot leave a stale one
+// firing into a later gesture.
+thread_local! {
+    static TEAR_MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+}
+
+/// Removes the installed tear monitor, if any.
+fn remove_tear_monitor() {
+    let token = TEAR_MONITOR.with(|monitor| monitor.borrow_mut().take());
+    if let Some(token) = token {
+        // SAFETY: `token` is a monitor this code installed and has not removed yet.
+        unsafe { NSEvent::removeMonitor(&token) };
+    }
+}
+
+/// Continues a torn-away drag on the float when the still-held press next moves, reporting the
+/// drop through `on_drop`. Returns whether the monitor was installed.
+///
+/// A press that began on a docked row keeps its dragged and released events routed to the view
+/// that received the mouse-down — AppKit does not re-hit-test them — so the float's own header
+/// row never sees them. A local event monitor sees every event targeted at the application
+/// before dispatch, whatever view routing does: this installs one for left dragged, up and down
+/// events, and on the first dragged event removes it and runs [`run_band_drag`] for the float
+/// with the original press point and `already_moved`, so the release docks without a further
+/// threshold of movement. A mouse-up first (the press ended without moving again) or a fresh
+/// mouse-down (the previous release was lost to another app) removes the monitor and reports
+/// nothing; the fresh press goes through normal dispatch. Off the main thread, nothing happens.
+pub fn continue_band_drag_on_next_move(
+    float_title: String,
+    host_title: String,
+    landing: f64,
+    highlight_color: [f64; 4],
+    threshold: f64,
+    start: [f64; 2],
+    on_drop: impl Fn(BandDrop) + 'static,
+) -> bool {
+    let Some(_mtm) = MainThreadMarker::new() else { return false };
+    remove_tear_monitor();
+    let on_drop = RefCell::new(Some(on_drop));
+    let handler = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+        let raw = event.as_ptr();
+        // SAFETY: the event is valid for the duration of the call, delivered on the main thread.
+        let ty = unsafe { event.as_ref() }.r#type();
+        match ty {
+            NSEventType::LeftMouseDragged => {
+                remove_tear_monitor();
+                // The drag loop takes the gesture from here: it reads the following events
+                // itself, moves the float 1:1 and reports where the button came up.
+                let hosts = [HostWindow { title: &host_title, landing: LandingWidths::uniform(landing) }];
+                let drag = BandDrag {
+                    float: &float_title,
+                    hosts: &hosts,
+                    highlight_color,
+                    threshold,
+                    start: Some(start),
+                    already_moved: true,
+                };
+                let drop = run_band_drag(&drag);
+                if let Some(on_drop) = on_drop.borrow_mut().take() {
+                    on_drop(drop);
+                }
+                // Swallow the event: the drag loop owns the gesture now.
+                std::ptr::null_mut()
+            }
+            NSEventType::LeftMouseUp | NSEventType::LeftMouseDown => {
+                remove_tear_monitor();
+                raw
+            }
+            _ => raw,
+        }
+    });
+    let mask = NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp | NSEventMask::LeftMouseDown;
+    // SAFETY: the mask is a valid combination; the block is copied by AppKit and runs on the main
+    // thread, where everything it touches lives.
+    let token = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &handler) };
+    let Some(token) = token else { return false };
+    TEAR_MONITOR.with(|monitor| *monitor.borrow_mut() = Some(token));
+    true
 }
 
 /// Runs the modal tracking loop of a band drag and reports where the button came up. Call it on

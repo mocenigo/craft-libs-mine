@@ -700,10 +700,11 @@ impl<'a> FloatingGroup<'a> {
                 crate::runtime::windows::HeaderLayout::Floating,
                 false,
             );
-            // A tear of a docked palette that floated this pass leaves its drag in flight: when a tear is
-            // pending, arm the row, so the held press continues the drag on this new float's header — the
-            // row's `on_press` then runs the band drag session for the window.
-            crate::runtime::windows::arm_continuation_if_pending(token);
+            // A tear of a docked palette that floated this pass leaves its drag in flight: when a
+            // tear is pending and the button is still held, install the event monitor that
+            // continues the drag on this new float — the press's dragged events stay routed to
+            // the window that received the mouse-down, so the float's own row never sees them.
+            crate::runtime::windows::arm_continuation_if_pending(ui.ctx(), own, token);
         }
         shown.output.forwarded_events = keys;
         shown.output.forwarded_modifiers = shown_modifiers;

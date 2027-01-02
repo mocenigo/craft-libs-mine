@@ -15,12 +15,11 @@
 //! only; other platforms keep the egui title row.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use craft_window::{
     BandDrag, CloseColors, HeaderLayout, HostWindow, LandingWidths, NativeOutcome, TearPress, accent_color, attach_float_header,
-    attach_header_at, drain_outcomes_for, left_mouse_down, push_outcome, register_header, run_band_drag, unregister_header,
-    watch_tear_press, with_header,
+    attach_header_at, continue_band_drag_on_next_move, drain_outcomes_for, left_mouse_down, push_outcome, register_header,
+    run_band_drag, unregister_header, watch_tear_press, with_header,
 };
 use egui::{Context, ViewportId};
 
@@ -40,10 +39,6 @@ thread_local! {
     /// (bottom-left origin): one mouse, one tear at a time. Set by [`note_pending_tear`] when the
     /// float action runs, consumed by [`arm_continuation_if_pending`] as the float row attaches.
     static PENDING_TEAR: RefCell<Option<[f64; 2]>> = const { RefCell::new(None) };
-    /// The original press points of the tears whose float row has taken the still-held press over,
-    /// by token. Set by [`arm_continuation_if_pending`], consumed by the float row's press callback
-    /// through [`take_continuation`], so the continued drag starts moved and from the original press.
-    static CONTINUATIONS: RefCell<HashMap<u64, [f64; 2]>> = RefCell::new(HashMap::new());
 }
 
 /// The content area's top-left corner of `viewport`'s window in physical screen pixels, top-left
@@ -78,25 +73,25 @@ pub fn attach_palette_header(ctx: &Context, viewport: ViewportId, token: u64, ti
     let origin = client_origin(ctx, viewport);
     let host_title = viewports::title_of(ctx, ViewportId::ROOT).unwrap_or_default();
     let float_title = window_title.clone();
+    let repaint = ctx.clone();
     let on_press = move || {
         let hosts = [HostWindow { title: &host_title, landing: LandingWidths::uniform(LANDING) }];
-        // A tear from a docked row that the egui side has just applied continues its still-held press
-        // here: the drag starts at the original press point and counts as already moved, so the
-        // release docks without a further threshold of movement — the tear already proved the
-        // drag. Without a continuation the drag runs as a fresh press, as before.
-        let start = take_continuation(token);
-        let already_moved = start.is_some();
         // The highlight fill is the system accent at the reference's 0.22 alpha, read when the
-        // drag starts so it follows the application's accent color.
+        // drag starts so it follows the application's accent color. A fresh press on the float's
+        // row runs as before; a torn-away press continues through the monitor installed by
+        // arm_continuation_if_pending, not through this callback.
         let drag = BandDrag {
             float: &float_title,
             hosts: &hosts,
             highlight_color: accent_color(0.22),
             threshold: THRESHOLD,
-            start,
-            already_moved,
+            start: None,
+            already_moved: false,
         };
         push_outcome(token, NativeOutcome::Drag(run_band_drag(&drag)));
+        // The outcome is drained in a later pass; ask for one even when no further input event
+        // arrives to schedule it.
+        repaint.request_repaint();
     };
     let on_close = move || push_outcome(token, NativeOutcome::Close);
     let on_chevron = move || push_outcome(token, NativeOutcome::Chevron);
@@ -122,9 +117,13 @@ pub fn attach_docked_header(ctx: &Context, token: u64, title: &str, layout: Head
     let Some(window_title) = viewports::title_of(ctx, ViewportId::ROOT) else { return false };
     let origin = client_origin(ctx, ViewportId::ROOT);
     let rect = content_rect(rect);
+    let repaint = ctx.clone();
     let on_press = move || {
         if let TearPress::Drag { start, mouse } = watch_tear_press(THRESHOLD) {
             push_outcome(token, NativeOutcome::TearAway { press: start, mouse });
+            // The tear is applied in a later pass; ask for one even when the pointer then holds
+            // still and no further input event arrives to schedule it.
+            repaint.request_repaint();
         }
     };
     let on_close = move || push_outcome(token, NativeOutcome::Close);
@@ -190,26 +189,25 @@ pub fn note_pending_tear(start: [f64; 2]) {
     PENDING_TEAR.with(|pending| *pending.borrow_mut() = Some(start));
 }
 
-/// Consumes the pending tear noted by [`note_pending_tear`] for `token`'s float row, when the left
-/// button is still held: stores the original press point as `token`'s continuation and arms the
-/// row registered under `token`, so the press the tear left held is delivered to the float's
-/// press callback, which then runs the band drag from that point. Returns whether the row was
-/// armed. With no pending tear, or with the button already released, the slot is dropped and
-/// nothing is armed. Called by the float wiring right after its header attach succeeds.
-pub fn arm_continuation_if_pending(token: u64) -> bool {
+/// Consumes the pending tear noted by [`note_pending_tear`], when the left button is still held,
+/// and continues its drag on `viewport`'s float: installs a local event monitor that runs the band
+/// drag for the float on the press's next movement, from the original press point and already
+/// moved, reporting the drop under `token`. A press that began on a docked row keeps its dragged
+/// events routed to the window that received the mouse-down, so the float's own row never sees
+/// them — the monitor sees every event targeted at the application before dispatch. Returns
+/// whether the continuation was installed. With no pending tear, or with the button already
+/// released, the slot is dropped and nothing is installed. Called by the float wiring right after
+/// its header attach succeeds.
+pub fn arm_continuation_if_pending(ctx: &Context, viewport: ViewportId, token: u64) -> bool {
     let start = PENDING_TEAR.with(|pending| pending.borrow_mut().take());
     let Some(start) = start.filter(|_| left_mouse_down()) else { return false };
-    let armed = with_header(token, |header| header.arm_press()).is_some();
-    if armed {
-        CONTINUATIONS.with(|continuations| continuations.borrow_mut().insert(token, start));
-    }
-    armed
-}
-
-/// Removes and returns the continuation stored under `token` by [`arm_continuation_if_pending`],
-/// if any: the press point a tear's drag continues from.
-fn take_continuation(token: u64) -> Option<[f64; 2]> {
-    CONTINUATIONS.with(|continuations| continuations.borrow_mut().remove(&token))
+    let Some(float_title) = viewports::title_of(ctx, viewport) else { return false };
+    let host_title = viewports::title_of(ctx, ViewportId::ROOT).unwrap_or_default();
+    let repaint = ctx.clone();
+    continue_band_drag_on_next_move(float_title, host_title, LANDING, accent_color(0.22), THRESHOLD, start, move |drop| {
+        push_outcome(token, NativeOutcome::Drag(drop));
+        repaint.request_repaint();
+    })
 }
 
 /// The height of the native header row, in points: `UtilityHeader::HEIGHT` in craft-appkit, kept
