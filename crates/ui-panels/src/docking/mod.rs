@@ -41,7 +41,7 @@ pub use group::{
     TitleTabStyle,
 };
 
-pub use floating::{FloatingGroup, FloatingGroupLook, FloatingGroupOutput, FloatingGroupStyle, WindowColumn};
+pub use floating::{FloatingGroup, FloatingGroupLook, FloatingGroupOutput, FloatingGroupStyle, NativeDrop, NativeSide, WindowColumn};
 pub use panels::{DockPanels, HeaderPlace, HeaderShare, PanelSpecs, SpecSource, open_panel_menu, request_actions};
 #[doc(hidden)]
 pub use panels::{close_requests, open_requests};

@@ -20,7 +20,8 @@ use crate::docking::{
     ColumnArrow, ColumnBar, ColumnBeside, ColumnNeighbor, ColumnsBeside, DividerKind, DockColumn, DockCommandNames, DockCommandWords, DockCommands,
     DockConfig, DockDropTarget, DockDropped, DockEvent, DockGrid, DockGroup, DockGroupOutput, DockPanels, DockRoot, DockScene, DockSizes, DockSource,
     DockSpot, DockTargets, DockTo, DockWords, DragUnit, FloatSpace, FloatingGroup, FlyoutResize, Ground, GroupAt, GroupDrag, GroupGrip, HeaderPlace,
-    HidePanels, IconicColumn, IconicMode, IconicSizes, PanelDrag, PanelKey, PanelSpec, PanelSpecs, PanelTitle, Placing, RailRow, SourceKind,
+    HidePanels, IconicColumn, IconicMode, IconicSizes, NativeDrop, NativeSide, PanelDrag, PanelKey, PanelSpec, PanelSpecs, PanelTitle, Placing,
+    RailRow, SourceKind,
     SpecSource, SplitArea, SplitAreaOutput, Titles, WindowColumn, ZoneRule, actions, column_scrolls, dock_states, fit_widths, frame, group_rects,
     move_actions, stacked_height, stacked_saved_height,
 };
@@ -39,8 +40,8 @@ use crate::runtime::windows::{ResizeEdge, WindowHost};
 use crate::sections::{HeaderAction, Panel};
 use crate::style::{ComponentStyle, StyleCx, SurfaceKind};
 use craft_behavior::dock::{
-    Action, Column, DockEdge, DockError, Floating, Group, Layout, Location, Node, PanelPlace, Permissions, SplitSize, Target, Workspace, node_at,
-    tree_panels,
+    Action, Column, DockEdge, DockError, DockPlacement, Floating, Group, Layout, Location, Node, PanelPlace, Permissions, SplitSize, Target,
+    Workspace, node_at, tree_panels,
 };
 use craft_behavior::overlay::Side;
 use craft_behavior::{Axis, CancelReason, DockSide, EditEvent, EditEvents, Flow, GestureId, GesturePhase, Metrics, Mixed, Proposal, Sense, Value};
@@ -5656,7 +5657,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 group = group.continue_move(grab);
             }
             group = match opening.spec.clone() {
-                Some(window_spec) => group.native(window_spec),
+                Some(window_spec) => native_headered(group.native(window_spec), scene.config.native_headers, window.id),
                 None => group.bounds(scene.bounds),
             };
             if !rows.is_empty() {
@@ -5811,6 +5812,16 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
             if output.action == Some(HeaderAction::Close) && rights.iter().all(|rights| rights.closable) {
                 self.report.actions.push(Action::close_window(anchor.clone()).into());
             }
+            // A drag on the native header row ended on a side of the main window: dock the whole
+            // window there, as a title-bar drag would. A release over no host makes no action; the
+            // OS report records the window's place.
+            self.report.actions.extend(
+                output
+                    .native_drop
+                    .as_ref()
+                    .and_then(|drop| native_drop_action(scene.layout, scene.rtl, &policy, window, &anchor, drop))
+                    .map(Proposed::from),
+            );
             if let Some(item) = picked.get() {
                 self.pick(&active, item);
             }
@@ -5830,6 +5841,40 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         }
         moved
     }
+}
+
+/// A floating group with the native header row over its top band (macOS) when `on`: the row ported
+/// from the MultiTabbed reference replaces the egui title row once it attaches, and a drag on it
+/// docks through `native_drop`. The token is the model's identity of the window.
+fn native_headered<'a>(group: FloatingGroup<'a>, on: bool, token: u64) -> FloatingGroup<'a> {
+    if on { group.native_header(token) } else { group }
+}
+
+/// The action a drag on a native header row makes: dock the whole floating window on the side the
+/// AppKit session reports, as a title-bar drag would. A release over no host makes none — the OS
+/// report records the window's place. The side is physical, mapped to the dock's reading direction
+/// with `rtl`; the destination anchor is the layout's edge anchor for that side, skipping the
+/// window's own panels.
+fn native_drop_action<P: Clone + Eq + Hash>(
+    layout: &Layout<P>,
+    rtl: bool,
+    permissions: &dyn Fn(&P) -> Permissions,
+    window: &Floating<P>,
+    anchor: &P,
+    drop: &NativeDrop,
+) -> Option<Action<P>> {
+    let NativeDrop::Dock { side, .. } = drop else { return None };
+    let side = match (side, rtl) {
+        (NativeSide::Left, false) | (NativeSide::Right, true) => DockSide::Start,
+        (NativeSide::Right, false) | (NativeSide::Left, true) => DockSide::End,
+        (NativeSide::Top, _) => DockSide::Top,
+        (NativeSide::Bottom, _) => DockSide::Bottom,
+    };
+    let protected = |panel: &P| permissions(panel).is_protected();
+    let moved: Vec<P> = window.panels().cloned().collect();
+    let skip = |panel: &P| moved.contains(panel);
+    let target = layout.edge_anchor(layout.edge_narrows(side, &protected), &protected, &skip)?;
+    Some(Action::move_window(anchor.clone(), Target::at(target, DockPlacement::Edge(side))))
 }
 
 /// The splits whose size `to` changes from `from`, each with its path from the root, where both trees split alike.
