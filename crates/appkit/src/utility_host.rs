@@ -202,6 +202,16 @@ pub fn drain_outcomes() -> Vec<(u64, NativeOutcome)> {
     OUTCOMES.with(|outcomes| std::mem::take(&mut *outcomes.borrow_mut()))
 }
 
+/// Drains the outcomes reported under `token`, leaving every other token's queued. Call on the main
+/// thread, from the pass of the row that reported them.
+pub fn drain_outcomes_for(token: u64) -> Vec<NativeOutcome> {
+    OUTCOMES.with(|outcomes| {
+        let (taken, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut *outcomes.borrow_mut()).into_iter().partition(|(t, _)| *t == token);
+        *outcomes.borrow_mut() = kept;
+        taken.into_iter().map(|(_, outcome)| outcome).collect()
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

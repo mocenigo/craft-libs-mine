@@ -8,7 +8,7 @@
 //! came up. Everything here is macOS only; other platforms keep the egui title row.
 
 use craft_window::{
-    BandDrag, HeaderLayout, HostWindow, LandingWidths, NativeOutcome, attach_float_header, drain_outcomes, push_outcome,
+    BandDrag, HeaderLayout, HostWindow, LandingWidths, NativeOutcome, attach_float_header, drain_outcomes_for, push_outcome,
     register_header, run_band_drag, unregister_header, with_header,
 };
 use egui::{Context, ViewportId};
@@ -78,8 +78,12 @@ pub fn detach_palette_header(token: u64) {
     unregister_header(token);
 }
 
-/// Drains the outcomes reported from native header callbacks since the last call, in the order
-/// they arrived, each with the token of the row that reported it.
-pub fn drain_palette_outcomes() -> Vec<(u64, NativeOutcome)> {
-    drain_outcomes()
+/// The height of the native header row, in points: `UtilityHeader::HEIGHT` in craft-appkit, kept
+/// here so the dock code reserves the band without naming the AppKit crate.
+pub const PALETTE_HEADER_HEIGHT: f32 = 30.0;
+
+/// Drains the outcomes reported under `token` since the last call, leaving every other token's
+/// queued, in the order they arrived.
+pub fn drain_palette_outcomes_for(token: u64) -> Vec<NativeOutcome> {
+    drain_outcomes_for(token)
 }

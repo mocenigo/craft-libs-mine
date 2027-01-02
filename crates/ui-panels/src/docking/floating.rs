@@ -195,6 +195,64 @@ fn at_left(edge: DockEdge, rtl: bool) -> bool {
     (edge == DockEdge::Start) != rtl
 }
 
+/// A physical side of a host window a native drop landed on. Physical, not reading-direction
+/// aware: the host maps it to its own `DockSide` with its direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NativeSide {
+    /// The host window's left edge.
+    Left,
+    /// The host window's right edge.
+    Right,
+    /// The host window's top edge.
+    Top,
+    /// The host window's bottom edge.
+    Bottom,
+}
+
+/// Where a drag on a native header row ended (macOS native headers only): mirrored from the AppKit
+/// drag session's report, so this output compiles on every platform.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NativeDrop {
+    /// A plain click: nothing docked.
+    Click,
+    /// Over no host window: the palette stays floating at this origin, in screen points.
+    Floating([f64; 2]),
+    /// Over the host window titled `host`, on `side`: the host docks the palette there.
+    Dock {
+        /// The host window's title, as AppKit reports it.
+        host: String,
+        /// The side of the host the pointer was nearest.
+        side: NativeSide,
+    },
+    /// The release went to another app; the palette stays where it was left.
+    LostRelease,
+    /// The session could not run.
+    Unavailable,
+}
+
+#[cfg(target_os = "macos")]
+impl NativeDrop {
+    /// The AppKit session's report as this output's mirror.
+    fn of(drop: crate::runtime::windows::BandDrop) -> Self {
+        use crate::runtime::windows::BandDrop;
+        match drop {
+            BandDrop::Click => NativeDrop::Click,
+            BandDrop::Floating(at) => NativeDrop::Floating(at),
+            BandDrop::Dock { host, side } => NativeDrop::Dock {
+                host,
+                side: match side {
+                    crate::runtime::windows::DockSide::Left => NativeSide::Left,
+                    crate::runtime::windows::DockSide::Right => NativeSide::Right,
+                    crate::runtime::windows::DockSide::Top => NativeSide::Top,
+                    crate::runtime::windows::DockSide::Bottom => NativeSide::Bottom,
+                },
+            },
+            BandDrop::LostRelease => NativeDrop::LostRelease,
+            BandDrop::Unavailable => NativeDrop::Unavailable,
+        }
+    }
+}
+
 /// What a floating group reports in a pass.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -207,6 +265,9 @@ pub struct FloatingGroupOutput {
     /// The title row's action part taken this pass, or Close when the OS asked the group's window to close. Float and
     /// Close are the host's: the dock model docks or closes the group. Menu opens the `menu` rows.
     pub action: Option<HeaderAction>,
+    /// Where a drag on the native header row ended this pass (macOS native headers only): the host
+    /// docks or floats the palette as the AppKit session reports.
+    pub native_drop: Option<NativeDrop>,
     /// Whether a double click on the title band asks to minimize the group, or restore it when it is minimized. A
     /// group with a [`WindowColumn`] reports that click in `iconic` instead.
     pub minimized_toggled: bool,
@@ -321,6 +382,14 @@ pub struct FloatingGroup<'a> {
     /// Opens the group in an OS window of this kind.
     #[prop]
     native: Option<WindowSpec>,
+    /// The token of the native header row over this window's top band (macOS): with the group in an
+    /// OS window of its own, the row ported from the MultiTabbed reference — close button, column
+    /// chevron, title — replaces the egui title row once it attaches, and a press on the row runs
+    /// the native drag session that docks on release. The caller passes a token stable across
+    /// passes, its model's identity of the window; until the row attaches, the egui title row
+    /// stays. `None` everywhere else and on other platforms.
+    #[prop]
+    native_header: Option<u64>,
     /// The rows of the menu a context request on the title row, or the Menu action, opens.
     #[prop(func = "FnMut(&mut Ui, &mut BodyCx<'_>)")]
     menu: Option<MenuRows<'a>>,
@@ -357,6 +426,8 @@ pub struct FloatingGroup<'a> {
     /// Always open: the caller shows the group while its window exists, and a close comes out as the Close action.
     open: Bind<'a, bool>,
     taken: Option<HeaderAction>,
+    /// Where a drag on the native header row ended this pass.
+    native_drop: Option<NativeDrop>,
     menu_opener: Option<Id>,
     toggled: bool,
     /// The double arrow was declared this pass, and whether it was clicked.
@@ -434,6 +505,7 @@ impl<'a> FloatingGroup<'a> {
             column: None,
             sized: Sizing::Content,
             native: None,
+            native_header: None,
             menu: None,
             actions: ACTIONS.to_vec(),
             grip: false,
@@ -445,6 +517,7 @@ impl<'a> FloatingGroup<'a> {
             menu_rows_key: None,
             open: Bind::given(true),
             taken: None,
+            native_drop: None,
             menu_opener: None,
             toggled: false,
             chevron_declared: false,
@@ -556,11 +629,46 @@ impl<'a> FloatingGroup<'a> {
         let window = StyleCx::of_env(ui.ctx(), &env).surface(kind).radius;
         let lower = egui::CornerRadius { nw: 0, ne: 0, sw: window.sw, se: window.se };
         let rounded = self.rounded_body;
+        // A native header row over the top band (macOS): once attached, it stands for the egui
+        // title row, which gives way to it, and the body keeps the band's room under it. The
+        // row's outcomes are drained here, before the show reads `taken` and the header region.
+        #[cfg(target_os = "macos")]
+        let mut native_band = false;
+        #[cfg(target_os = "macos")]
+        let native_token = self.native_header.filter(|_| self.native.is_some());
+        #[cfg(target_os = "macos")]
+        let native_title = native_token.map(|_| env.view().resolve(&self.title));
+        #[cfg(target_os = "macos")]
+        if let Some(token) = native_token {
+            use crate::runtime::windows::{NativeOutcome, drain_palette_outcomes_for, palette_header_attached};
+            for outcome in drain_palette_outcomes_for(token) {
+                match outcome {
+                    NativeOutcome::Close => self.taken = Some(HeaderAction::Close),
+                    NativeOutcome::Drag(drop) => self.native_drop = Some(NativeDrop::of(drop)),
+                    // A floating row shows no chevron; a docked one is wired with its column.
+                    NativeOutcome::Chevron => {}
+                }
+            }
+            if palette_header_attached(token) {
+                self.props.header = None;
+                native_band = true;
+            }
+        }
         // A group in an OS window runs its body in the window's own pass; one that fell back to a layer, or an
         // embedded window, runs in this one, whose keys are not the window's.
         let (viewport, native) = (ui.ctx().viewport_id(), self.native.is_some());
         let (mut keys, mut shown_modifiers) = (Vec::new(), None);
         let mut shown = self.show(ui, |ui, cx| {
+            #[cfg(target_os = "macos")]
+            if native_band {
+                // The native row stands over the top band: paint the band as the window's surface
+                // and keep the body under it.
+                let height = crate::runtime::windows::PALETTE_HEADER_HEIGHT;
+                let band = Rect::from_min_size(cx.rect.min, Vec2::new(cx.rect.width(), height));
+                let upper = egui::CornerRadius { nw: window.nw, ne: window.ne, sw: 0, se: 0 };
+                crate::primitives::frame_surfaces(ui, band, upper);
+                cx.rect.min.y += height;
+            }
             if rounded {
                 crate::primitives::frame_surfaces(ui, cx.rect, lower);
             }
@@ -573,6 +681,16 @@ impl<'a> FloatingGroup<'a> {
             }
             inner
         });
+        // The native row attaches once the OS window exists and is found: from the next pass on,
+        // the egui title row gives way to it.
+        #[cfg(target_os = "macos")]
+        if let Some(token) = native_token
+            && let Some(title) = native_title
+            && !crate::runtime::windows::palette_header_attached(token)
+            && let Some(own) = crate::runtime::windows::WindowHost::of(ui.ctx()).viewport_of(shown.output.response.id)
+        {
+            crate::runtime::windows::attach_palette_header(ui.ctx(), own, token, title.as_str());
+        }
         shown.output.forwarded_events = keys;
         shown.output.forwarded_modifiers = shown_modifiers;
         Inner { output: shown.output, inner: shown.inner.flatten(), settle: shown.settle }
@@ -754,6 +872,7 @@ impl Component for FloatingGroup<'_> {
             response: cx.response.clone(),
             placed: self.placed,
             action: self.taken,
+            native_drop: self.native_drop,
             minimized_toggled: self.toggled && self.column.is_none(),
             title_double_pressed: self.toggled,
             iconic,

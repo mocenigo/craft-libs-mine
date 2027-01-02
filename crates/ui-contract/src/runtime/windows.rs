@@ -69,10 +69,11 @@ pub(crate) use native::script_x11_root;
 pub use native::{WindowAction, act, double_click_action};
 #[cfg(target_os = "macos")]
 pub use palette::{
-    attach_palette_header, detach_palette_header, drain_palette_outcomes, palette_header_attached, update_palette_header,
+    PALETTE_HEADER_HEIGHT, attach_palette_header, detach_palette_header, drain_palette_outcomes_for, palette_header_attached,
+    update_palette_header,
 };
 #[cfg(target_os = "macos")]
-pub use craft_window::NativeOutcome;
+pub use craft_window::{BandDrop, DockSide, NativeOutcome};
 pub use placement::StandardRestart;
 use placement::record_placement;
 pub(crate) use shell::base_shell;
