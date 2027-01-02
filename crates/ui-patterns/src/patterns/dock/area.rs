@@ -1491,7 +1491,7 @@ type ColumnExtent = (f32, Option<f32>);
 impl DockGeometry {
     fn of<P: Clone + Eq + Hash>(scene: &Scene<'_, P>, layout: &Layout<P>) -> Self {
         let spec = |panel: &P| scene.spec(panel).clone();
-        let docks = [DockEdge::Start, DockEdge::End]
+        let docks = [DockEdge::Start, DockEdge::End, DockEdge::Top, DockEdge::Bottom]
             .into_iter()
             .filter_map(|edge| {
                 let path = layout.dock_path(edge)?;
@@ -4036,7 +4036,9 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         let widths = fit_widths(plan.natural, plan.rect.width());
         let name = Label::from(body.words::<DockWords>().panels.as_str().to_owned());
         let reading = plan.flow.to_physical(plan.rect);
-        let start = plan.edge == DockEdge::Start;
+        // Only an end dock counts its columns from the far edge; a top or bottom dock's strips follow reading order
+        // along the edge like a start dock's columns do.
+        let start = !matches!(plan.edge, DockEdge::End);
         let mut cursor = if start { reading.left() } else { reading.right() };
         // How far the edge bands reach into each column, from its outer and from its inner edge: a rail beside an expanded
         // column is its outer part.

@@ -429,6 +429,12 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
         output
     }
 
+    /// Whether the column declares its inner edge's divider: a side dock column resizes its width there, while a top or
+    /// bottom dock's band height is its split's size, which resizes at the split's own handle.
+    fn own_edge(&self) -> bool {
+        self.bar == ColumnBar::Own && !self.edge.is_horizontal()
+    }
+
     /// The divider on the column's inner edge, which moves between the width bounds of its panels, or of its steps
     /// for a stepped column ([`stepped`](super::stepped)), whose host takes the width as whole steps; a card's inset
     /// on top.
@@ -710,7 +716,7 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
                 let _ = part.tooltip(hint);
             }
         }
-        if self.bar == ColumnBar::Own {
+        if self.own_edge() {
             let mut edge = self.edge_divider(rect, &sizes);
             let hint = self.anchor(0).and_then(|first| hint_of(DividerKind::ColumnEdge(first.clone())));
             let reach = self.edge_reach(cx.style);
@@ -778,7 +784,7 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
                 self.resized.push((anchor.clone(), plan.heights[group]));
             }
         }
-        if own {
+        if self.own_edge() {
             let edge = self.edge_divider(rect, &sizes);
             if divider::dragged(cx, EDGE, 0) {
                 self.dragged = self.anchor(0).cloned().map(DividerKind::ColumnEdge);
@@ -823,28 +829,30 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
             ui.face(DIVIDER.at(pair[0] as u64), Splitter::new(Axis::Y));
         }
         // The edge's line lies on the column's inner edge, over the frame; its handle stays inside the column.
-        let (rect, edge) = (cx.rect, self.edge_divider(cx.rect, &cx.style.sizes));
-        let rtl = cx.flow.is_rtl();
-        let x = if rtl { rect.right() - (edge.at - rect.left()) } else { edge.at };
-        // The double rule reaches from the inner edge towards the content beside the column.
-        let toward = match self.edge {
-            DockEdge::Start => {
-                if rtl {
-                    -1.0
-                } else {
-                    1.0
+        if self.own_edge() {
+            let (rect, edge) = (cx.rect, self.edge_divider(cx.rect, &cx.style.sizes));
+            let rtl = cx.flow.is_rtl();
+            let x = if rtl { rect.right() - (edge.at - rect.left()) } else { edge.at };
+            // The double rule reaches from the inner edge towards the content beside the column.
+            let toward = match self.edge {
+                DockEdge::Start => {
+                    if rtl {
+                        -1.0
+                    } else {
+                        1.0
+                    }
                 }
-            }
-            DockEdge::End => {
-                if rtl {
-                    1.0
-                } else {
-                    -1.0
+                DockEdge::End => {
+                    if rtl {
+                        1.0
+                    } else {
+                        -1.0
+                    }
                 }
-            }
-            _ => 1.0,
-        };
-        ui.face(EDGE.at(0), Splitter::new(Axis::X).boundary(x).toward(toward));
+                _ => 1.0,
+            };
+            ui.face(EDGE.at(0), Splitter::new(Axis::X).boundary(x).toward(toward));
+        }
     }
 
     fn access(&self, access: &mut Access, cx: &Cx<'_, Self>) {
@@ -860,15 +868,15 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
                 node.full_key(name);
             }
         }
-        if self.bar == ColumnBar::Own {
+        if self.own_edge() {
             let edge = self.edge_divider(cx.rect, &sizes);
             let node = divider::describe(access, EDGE, 0, &edge, words.resize.as_str(), sizes.step);
             if let Some(name) = self.anchor(0).and_then(|first| host_key(DividerKind::ColumnEdge(first.clone()))) {
                 node.full_key(name);
             }
-            if self.shown_arrow().shown() {
-                describe_chevron(access, &self.shown_arrow().name(&words, true));
-            }
+        }
+        if self.bar == ColumnBar::Own && self.shown_arrow().shown() {
+            describe_chevron(access, &self.shown_arrow().name(&words, true));
         }
     }
 

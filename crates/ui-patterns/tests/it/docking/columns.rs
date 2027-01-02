@@ -2388,6 +2388,40 @@ fn a_column_edge_before_another_column_gives_and_takes_at_a_constant_total() {
     );
 }
 
+/// A top dock renders its columns as strips side by side along the top edge in reading order, each as tall as the
+/// band, with the canvas below them.
+#[trial]
+fn a_top_dock_renders_its_columns_side_by_side_along_the_top_edge() {
+    let column = |panel: u32, width: f32| Column::new(vec![Group::new(vec![panel], 0)]).with_width(width);
+    let dock = Node::dock(DockEdge::Top, vec![column(10, 200.0), column(11, 150.0)]);
+    let root = Node::split(Axis::Y, SplitSize::Ratio(0.25), dock, Node::tabs(vec![1], 0));
+    let start = Arc::new(Workspace::new(Layout::new(Some(root), Vec::new())));
+    let area = recorded_area(&start, EditPolicy::WriteThrough);
+    let (first, second) = (area.view(10), area.view(11));
+    assert!(first.width() > 0.0 && second.width() > 0.0, "both strips show: {first:?} {second:?}");
+    assert!(first.left() < second.left(), "the strips sit side by side in reading order: {first:?} {second:?}");
+    assert!((first.top() - second.top()).abs() < 1.0, "both strips hang from the same band top: {first:?} {second:?}");
+    assert!((first.height() - second.height()).abs() < 1.0, "both strips are as tall as the band: {first:?} {second:?}");
+    assert!(first.bottom() < 350.0, "the band takes the top quarter of the 700pt room, not the canvas: {first:?}");
+    assert!((first.width() - 200.0).abs() < 40.0 && (second.width() - 150.0).abs() < 40.0, "the strips keep their widths: {first:?} {second:?}");
+}
+
+/// A bottom dock renders its columns as strips side by side along the bottom edge in reading order, with the canvas
+/// above them.
+#[trial]
+fn a_bottom_dock_renders_its_columns_side_by_side_along_the_bottom_edge() {
+    let column = |panel: u32, width: f32| Column::new(vec![Group::new(vec![panel], 0)]).with_width(width);
+    let dock = Node::dock(DockEdge::Bottom, vec![column(10, 200.0), column(11, 150.0)]);
+    let root = Node::split(Axis::Y, SplitSize::Ratio(0.75), Node::tabs(vec![1], 0), dock);
+    let start = Arc::new(Workspace::new(Layout::new(Some(root), Vec::new())));
+    let area = recorded_area(&start, EditPolicy::WriteThrough);
+    let (first, second) = (area.view(10), area.view(11));
+    assert!(first.width() > 0.0 && second.width() > 0.0, "both strips show: {first:?} {second:?}");
+    assert!(first.left() < second.left(), "the strips sit side by side in reading order: {first:?} {second:?}");
+    assert!((first.bottom() - second.bottom()).abs() < 1.0, "both strips stand on the same band bottom: {first:?} {second:?}");
+    assert!(first.top() > 350.0, "the band takes the bottom quarter of the 700pt room, not the canvas: {first:?}");
+}
+
 /// A native dialog that opens during a divider's drag ends the press for the host, not for the user: the drag commits the
 /// size it reached.
 #[trial]
