@@ -15,11 +15,16 @@
 //! the button is still held, so the caller can tear the palette away as a float and let the drag
 //! continue on it. [`left_mouse_down`] reads the button state such a continuation needs.
 
+use std::cell::Cell;
+
 use objc2::MainThreadMarker;
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
+use objc2::runtime::NSObjectProtocol;
+use objc2::{define_class, msg_send, ClassType, DefinedClass};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventMask, NSEventType, NSWindow, NSWindowOcclusionState, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSBezierPath, NSColor, NSColorSpace, NSEvent, NSEventMask, NSEventType, NSView, NSWindow,
+    NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDate, NSPoint, NSRect, NSSize, NSString};
 
@@ -420,9 +425,61 @@ impl Drop for Highlight {
     }
 }
 
-/// The highlight overlay: a borderless window with a translucent fill, above its host, ignoring
-/// mouse events. A borderless window never becomes key, and `orderFrontRegardless` activates
-/// nothing, so the overlay cannot steal the drag's events or the app's focus.
+/// The ivars of the highlight overlay's stroke view.
+struct HighlightStrokeIvars {
+    color: Cell<[f64; 4]>,
+}
+
+define_class!(
+    // SAFETY: NSView's subclassing requirements are met by the override below, which matches the
+    // AppKit signature; the class implements no `Drop`.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = HighlightStrokeIvars]
+    #[name = "CraftHighlightStrokeView"]
+    struct HighlightStrokeView;
+
+    // SAFETY: NSObjectProtocol has no additional requirements.
+    unsafe impl NSObjectProtocol for HighlightStrokeView {}
+
+    impl HighlightStrokeView {
+        /// Strokes the view's bounds inset by half the line width so the border is not clipped. The
+        /// overlay window's background already fills the zone; this draws the border the reference's
+        /// `ZoneHighlightView` strokes over that fill — the same accent at 0.85 alpha, 1.5pt, flush
+        /// with the zone's edges, no rounding.
+        #[unsafe(method(drawRect:))]
+        unsafe fn draw_rect(&self, _dirty_rect: NSRect) {
+            let [red, green, blue, alpha] = self.ivars().color.get();
+            NSColor::colorWithRed_green_blue_alpha(red, green, blue, alpha).setStroke();
+            let bounds = self.bounds();
+            let inset = 0.75;
+            let rect = NSRect::new(
+                NSPoint::new(bounds.origin.x + inset, bounds.origin.y + inset),
+                NSSize::new(
+                    (bounds.size.width - 2.0 * inset).max(0.0),
+                    (bounds.size.height - 2.0 * inset).max(0.0),
+                ),
+            );
+            let path = NSBezierPath::bezierPathWithRect(rect);
+            path.setLineWidth(1.5);
+            path.stroke();
+        }
+    }
+);
+
+impl HighlightStrokeView {
+    /// A stroke view drawing `color` on the main thread.
+    fn new(mtm: MainThreadMarker, color: [f64; 4]) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(HighlightStrokeIvars { color: Cell::new(color) });
+        // SAFETY: superclass init matches, called once on the allocated subclass.
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        this
+    }
+}
+
+/// The highlight overlay: a borderless window with a translucent fill and a stroked border, above
+/// its host, ignoring mouse events. A borderless window never becomes key, and `orderFrontRegardless`
+/// activates nothing, so the overlay cannot steal the drag's events or the app's focus.
 fn overlay_window(mtm: MainThreadMarker, color: [f64; 4]) -> Retained<NSWindow> {
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
     // SAFETY: `initWithContentRect:styleMask:backing:defer:` is AppKit's designated window
@@ -445,6 +502,10 @@ fn overlay_window(mtm: MainThreadMarker, color: [f64; 4]) -> Retained<NSWindow> 
     window.setIgnoresMouseEvents(true);
     let [red, green, blue, alpha] = color;
     window.setBackgroundColor(Some(&NSColor::colorWithRed_green_blue_alpha(red, green, blue, alpha)));
+    // The border over the fill, as the reference's ZoneHighlightView draws it: the same accent at
+    // 0.85 alpha. The content view fills the window's content rect and follows its resizes.
+    let stroke = HighlightStrokeView::new(mtm, [red, green, blue, 0.85]);
+    window.setContentView(Some(stroke.as_super()));
     window
 }
 
