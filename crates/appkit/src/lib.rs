@@ -2,8 +2,8 @@
 //! Save panel calls in `save_panel`, the Core Graphics display calls in `display`, the local event monitor for pen
 //! tablet fields in `tablet`, the Accessibility framework's settings in `accessibility`, the source of a drag to
 //! another app in `drag_out`, CoreText's font list and its change notice in `fonts`, the kernel's values in `sysctl`,
-//! the memory of a process in `process`, and the utility-palette band drag in `utility_drag`. macOS only; the crate
-//! is empty elsewhere.
+//! the memory of a process in `process`, the utility-palette band drag in `utility_drag`, and the native
+//! utility-palette header buttons in `utility_panel`. macOS only; the crate is empty elsewhere.
 //!
 //! This is one of the crates that may allow `unsafe`; the design-lint rule `contract/unsafe-allow` names it. Every
 //! block says why it is sound.
@@ -27,6 +27,7 @@ pub mod save_panel;
 pub mod sysctl;
 pub mod tablet;
 pub mod utility_drag;
+pub mod utility_panel;
 
 /// Calls `on_change(true)` when a menu begins tracking (`NSMenuDidBeginTrackingNotification`) and `on_change(false)`
 /// when it ends (`NSMenuDidEndTrackingNotification`), from the thread that posts the notification. Observes once
