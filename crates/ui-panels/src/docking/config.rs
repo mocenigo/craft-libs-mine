@@ -186,6 +186,13 @@ pub struct DockConfig {
     /// area's top-left corner rather than in the viewport, so one workspace shows alike in areas at different places
     /// (two previews of one app side by side).
     pub native_windows: bool,
+    /// A floating window in an OS window of its own shows a native header row over its top band
+    /// (macOS: the AppKit row ported from the MultiTabbed reference — close button, column chevron,
+    /// title — attached above the app's rendering) instead of the egui title row, and a press on
+    /// the row runs the native drag session that docks on release. Off: the egui title row, as
+    /// everywhere else and on other platforms. The native row attaches only where the OS window is
+    /// actually found; until it is, the egui row stays.
+    pub native_headers: bool,
     /// Docked groups' menus get Minimize and Move Group Up and Down.
     pub group_order_items: bool,
     /// Right-clicking a docked or floating group's tab opens a tab menu of its own instead of the group's panel menu: the
@@ -289,6 +296,7 @@ impl Default for DockConfig {
             lock_holds_sizes: false,
             tab_look: PanelTabLook::Plain,
             native_windows: true,
+            native_headers: false,
             group_order_items: false,
             tab_context_menu: false,
             panel_menu_always: false,

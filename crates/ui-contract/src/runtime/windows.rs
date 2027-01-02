@@ -33,6 +33,8 @@ mod host;
 pub(crate) mod lift;
 mod mark_window;
 mod native;
+#[cfg(target_os = "macos")]
+mod palette;
 mod placement;
 mod shell;
 mod spec;
@@ -65,6 +67,12 @@ pub use native::route_root;
 #[cfg(feature = "testing")]
 pub(crate) use native::script_x11_root;
 pub use native::{WindowAction, act, double_click_action};
+#[cfg(target_os = "macos")]
+pub use palette::{
+    attach_palette_header, detach_palette_header, drain_palette_outcomes, palette_header_attached, update_palette_header,
+};
+#[cfg(target_os = "macos")]
+pub use craft_window::NativeOutcome;
 pub use placement::StandardRestart;
 use placement::record_placement;
 pub(crate) use shell::base_shell;

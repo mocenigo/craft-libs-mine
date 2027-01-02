@@ -93,6 +93,10 @@ pub use menu::{Document, MenuEntry, WindowMenu};
 pub use craft_appkit::utility_host::{
     AttachedHeader, NativeOutcome, attach_float_header, drain_outcomes, push_outcome, register_header, unregister_header, with_header,
 };
+#[cfg(all(feature = "appkit", target_os = "macos"))]
+pub use craft_appkit::utility_drag::{BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, run_band_drag};
+#[cfg(all(feature = "appkit", target_os = "macos"))]
+pub use craft_appkit::utility_panel::HeaderLayout;
 
 /// The environment-variable prefix an app overrides the frame with: `<PREFIX>_TITLEBAR`.
 ///
