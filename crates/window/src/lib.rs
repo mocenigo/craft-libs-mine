@@ -95,9 +95,9 @@ pub use craft_appkit::utility_host::{
     unregister_header, with_header,
 };
 #[cfg(all(feature = "appkit", target_os = "macos"))]
-pub use craft_appkit::utility_drag::{BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, run_band_drag};
+pub use craft_appkit::utility_drag::{BandDrag, BandDrop, DockSide, HostWindow, LandingWidths, accent_color, run_band_drag};
 #[cfg(all(feature = "appkit", target_os = "macos"))]
-pub use craft_appkit::utility_panel::HeaderLayout;
+pub use craft_appkit::utility_panel::{CloseColors, HeaderLayout};
 
 /// The environment-variable prefix an app overrides the frame with: `<PREFIX>_TITLEBAR`.
 ///

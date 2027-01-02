@@ -31,10 +31,51 @@ unsafe fn as_any<T: objc2::Message + ?Sized>(obj: &T) -> &AnyObject {
     unsafe { &*(std::ptr::from_ref(obj) as *const AnyObject) }
 }
 
+/// The colors of the native close button, each as red, green, blue and alpha components. The
+/// default is the MultiTabbed reference's verbatim values; an application whose color theme
+/// changes sets its own through [`CloseButton::set_colors`] or [`UtilityHeader::set_colors`], and
+/// the button redraws in them. The chevron and the title keep their system colors
+/// (`secondaryLabelColor`), which follow the appearance on their own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CloseColors {
+    /// The idle dot.
+    pub idle: [f64; 4],
+    /// The dot under the pointer.
+    pub hover: [f64; 4],
+    /// The dot while pressed under the pointer (drawn one point larger).
+    pub pressed: [f64; 4],
+    /// The dot while pressed away from the pointer.
+    pub pressed_idle: [f64; 4],
+    /// The cross on the idle dot.
+    pub idle_cross: [f64; 4],
+    /// The cross on the red dot.
+    pub hover_cross: [f64; 4],
+}
+
+impl Default for CloseColors {
+    /// The reference's sampled native traffic-light values, verbatim.
+    fn default() -> Self {
+        CloseColors {
+            idle: [214.0 / 255.0, 214.0 / 255.0, 217.0 / 255.0, 1.0],
+            hover: [234.0 / 255.0, 136.0 / 255.0, 126.0 / 255.0, 1.0],
+            pressed: [208.0 / 255.0, 120.0 / 255.0, 111.0 / 255.0, 1.0],
+            pressed_idle: [190.0 / 255.0, 190.0 / 255.0, 192.0 / 255.0, 1.0],
+            idle_cross: [0.45, 0.45, 0.45, 0.75],
+            hover_cross: [173.0 / 255.0, 12.0 / 255.0, 9.0 / 255.0, 1.0],
+        }
+    }
+}
+
+/// The color as an AppKit color.
+fn ns_color(c: [f64; 4]) -> Retained<NSColor> {
+    NSColor::colorWithCalibratedRed_green_blue_alpha(c[0], c[1], c[2], c[3])
+}
+
 /// The ivars of the close button view.
 struct CloseButtonIvars {
     hovered: Cell<bool>,
     pressed: Cell<bool>,
+    colors: Cell<CloseColors>,
     hover_tracking_area: Cell<Option<Retained<objc2_app_kit::NSTrackingArea>>>,
     activation_subscriptions: RefCell<Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>>,
     on_click: RefCell<Option<Box<dyn Fn()>>>,
@@ -61,34 +102,22 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         unsafe fn draw_rect(&self, _dirty_rect: NSRect) {
-            // Sizes and colors sampled from the native traffic lights, kept verbatim from the
-            // reference: 14 pt dot, red (234, 136, 126), dark red (173, 12, 9) symbol; idle lights
-            // are gray (214, 214, 217).
+            // Sizes kept verbatim from the reference: 14 pt dot, one point larger while pressed.
+            // The colors are the ivars', the reference's values until the application sets its own.
             let bounds = self.bounds();
             let (mid_x, mid_y) = (bounds.mid().x, bounds.mid().y);
             let is_red = self.ivars().hovered.get() || self.ivars().pressed.get();
+            let colors = self.ivars().colors.get();
 
             let circle = NSRect::new(NSPoint::new(mid_x - 7.0, mid_y - 7.0), NSSize::new(14.0, 14.0));
             if self.ivars().pressed.get() {
                 // The pressed light is slightly larger and dimmer, like the native buttons.
                 let pressed =
                     NSRect::new(NSPoint::new(circle.min().x - 1.0, circle.min().y - 1.0), NSSize::new(circle.size.width + 2.0, circle.size.height + 2.0));
-                let color = NSColor::colorWithCalibratedRed_green_blue_alpha(
-                    if is_red { 208.0 / 255.0 } else { 190.0 / 255.0 },
-                    if is_red { 120.0 / 255.0 } else { 190.0 / 255.0 },
-                    if is_red { 111.0 / 255.0 } else { 192.0 / 255.0 },
-                    1.0,
-                );
-                color.setFill();
+                ns_color(if is_red { colors.pressed } else { colors.pressed_idle }).setFill();
                 NSBezierPath::bezierPathWithOvalInRect(pressed).fill();
             } else {
-                let color = NSColor::colorWithCalibratedRed_green_blue_alpha(
-                    if is_red { 234.0 / 255.0 } else { 214.0 / 255.0 },
-                    if is_red { 136.0 / 255.0 } else { 214.0 / 255.0 },
-                    if is_red { 126.0 / 255.0 } else { 217.0 / 255.0 },
-                    1.0,
-                );
-                color.setFill();
+                ns_color(if is_red { colors.hover } else { colors.idle }).setFill();
                 NSBezierPath::bezierPathWithOvalInRect(circle).fill();
             }
 
@@ -98,11 +127,7 @@ define_class!(
             let path = NSBezierPath::new();
             path.setLineWidth(1.6);
             path.setLineCapStyle(NSLineCapStyle::Round);
-            if is_red {
-                NSColor::colorWithCalibratedRed_green_blue_alpha(173.0 / 255.0, 12.0 / 255.0, 9.0 / 255.0, 1.0).setStroke();
-            } else {
-                NSColor::colorWithCalibratedWhite_alpha(0.45, 0.75).setStroke();
-            }
+            ns_color(if is_red { colors.hover_cross } else { colors.idle_cross }).setStroke();
             path.moveToPoint(NSPoint::new(mid_x - reach, mid_y - reach));
             path.lineToPoint(NSPoint::new(mid_x + reach, mid_y + reach));
             path.moveToPoint(NSPoint::new(mid_x + reach, mid_y - reach));
@@ -172,6 +197,7 @@ impl CloseButtonView {
         let this = Self::alloc(mtm).set_ivars(CloseButtonIvars {
             hovered: Cell::new(false),
             pressed: Cell::new(false),
+            colors: Cell::new(CloseColors::default()),
             hover_tracking_area: Cell::new(None),
             activation_subscriptions: RefCell::new(Vec::new()),
             on_click: RefCell::new(Some(on_click)),
@@ -227,6 +253,12 @@ impl CloseButtonView {
         this
     }
 
+    /// Sets the button's colors and redraws it.
+    fn set_colors(&self, colors: CloseColors) {
+        self.ivars().colors.set(colors);
+        self.setNeedsDisplay(true);
+    }
+
     /// Clears hover and press state when the app deactivates (no exit event would arrive while
     /// inactive) and re-evaluates hover on activation.
     fn sync_hover_state(&self) {
@@ -280,6 +312,11 @@ impl CloseButton {
     /// Shows or hides the button.
     pub fn set_hidden(&self, hidden: bool) {
         self.view.setHidden(hidden);
+    }
+
+    /// Sets the button's colors, for an application whose color theme changes.
+    pub fn set_colors(&self, colors: CloseColors) {
+        self.view.set_colors(colors);
     }
 }
 
@@ -654,5 +691,11 @@ impl UtilityHeader {
     /// Replaces the title text.
     pub fn set_title(&self, title: &str) {
         self.view.ivars().title_label.setStringValue(&NSString::from_str(title));
+    }
+
+    /// Sets the close button's colors, for an application whose color theme changes. The chevron
+    /// and the title keep their system colors, which follow the appearance on their own.
+    pub fn set_colors(&self, colors: CloseColors) {
+        self.view.ivars().close_button.set_colors(colors);
     }
 }

@@ -14,9 +14,20 @@ use objc2::MainThreadMarker;
 use objc2::MainThreadOnly;
 use objc2::rc::Retained;
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSEventType, NSWindow, NSWindowOcclusionState, NSWindowStyleMask,
+    NSApplication, NSBackingStoreType, NSColor, NSColorSpace, NSEvent, NSEventMask, NSEventType, NSWindow, NSWindowOcclusionState, NSWindowStyleMask,
 };
 use objc2_foundation::{NSDate, NSPoint, NSRect, NSSize, NSString};
+
+/// The system accent color at `alpha`, as red, green, blue and alpha components: the drop-zone
+/// highlight follows the system accent, as the MultiTabbed reference's `ZoneHighlightView` does,
+/// so it adjusts when the application's accent color changes. Falls back to the default blue
+/// accent where the color cannot be resolved.
+pub fn accent_color(alpha: f64) -> [f64; 4] {
+    NSColor::controlAccentColor()
+        .colorUsingColorSpace(&NSColorSpace::deviceRGBColorSpace())
+        .map(|color| [color.redComponent(), color.greenComponent(), color.blueComponent(), alpha])
+        .unwrap_or([0.0, 0.478, 1.0, alpha])
+}
 
 /// A side of a host window a palette can dock on. The declaration order is the tie order when two
 /// sides are equally near the pointer: left, right, top, bottom.

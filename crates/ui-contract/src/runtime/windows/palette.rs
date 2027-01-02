@@ -8,18 +8,13 @@
 //! came up. Everything here is macOS only; other platforms keep the egui title row.
 
 use craft_window::{
-    BandDrag, HeaderLayout, HostWindow, LandingWidths, NativeOutcome, attach_float_header, drain_outcomes_for, push_outcome,
-    register_header, run_band_drag, unregister_header, with_header,
+    BandDrag, CloseColors, HeaderLayout, HostWindow, LandingWidths, NativeOutcome, accent_color, attach_float_header, drain_outcomes_for,
+    push_outcome, register_header, run_band_drag, unregister_header, with_header,
 };
 use egui::{Context, ViewportId};
 
 use super::host::WindowHost;
 use crate::runtime::egui::viewports;
-
-/// The drop-zone highlight fill, after the MultiTabbed reference's `ZoneHighlightView`: the system
-/// accent color at 0.22 alpha. The RGB of the default blue accent until the overlay reads the
-/// accent color itself.
-const HIGHLIGHT: [f64; 4] = [0.0, 0.478, 1.0, 0.22];
 
 /// How far a press must move, in points, before it counts as a drag rather than a click: the
 /// reference's threshold.
@@ -44,7 +39,9 @@ pub fn attach_palette_header(ctx: &Context, viewport: ViewportId, token: u64, ti
     let float_title = window_title.clone();
     let on_press = move || {
         let hosts = [HostWindow { title: &host_title, landing: LandingWidths::uniform(LANDING) }];
-        let drag = BandDrag { float: &float_title, hosts: &hosts, highlight_color: HIGHLIGHT, threshold: THRESHOLD };
+        // The highlight fill is the system accent at the reference's 0.22 alpha, read when the
+        // drag starts so it follows the application's accent color.
+        let drag = BandDrag { float: &float_title, hosts: &hosts, highlight_color: accent_color(0.22), threshold: THRESHOLD };
         push_outcome(token, NativeOutcome::Drag(run_band_drag(&drag)));
     };
     let on_close = move || push_outcome(token, NativeOutcome::Close);
@@ -71,6 +68,13 @@ pub fn update_palette_header(token: u64, title: &str, layout: HeaderLayout, coll
         header.set_layout(layout);
         header.set_collapsed(collapsed);
     });
+}
+
+/// Sets the close button's colors on the row registered under `token`, for an application whose
+/// color theme changes. The chevron and the title keep their system colors, which follow the
+/// appearance on their own.
+pub fn set_palette_header_colors(token: u64, colors: CloseColors) {
+    with_header(token, |header| header.set_colors(colors));
 }
 
 /// Detaches the row registered under `token`, when the palette it heads closes.

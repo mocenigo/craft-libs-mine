@@ -23,7 +23,7 @@ use objc2_app_kit::{NSApplication, NSLayoutAttribute, NSLayoutConstraint, NSLayo
 use objc2_foundation::{NSArray, NSString};
 
 use crate::utility_drag::BandDrop;
-use crate::utility_panel::{HeaderLayout, UtilityHeader};
+use crate::utility_panel::{CloseColors, HeaderLayout, UtilityHeader};
 
 /// The same object reference with its pointee type erased.
 ///
@@ -54,6 +54,11 @@ impl AttachedHeader {
     /// Replaces the title text.
     pub fn set_title(&self, title: &str) {
         self.header.set_title(title);
+    }
+
+    /// Sets the close button's colors, for an application whose color theme changes.
+    pub fn set_colors(&self, colors: CloseColors) {
+        self.header.set_colors(colors);
     }
 
     /// Removes the row from its window.

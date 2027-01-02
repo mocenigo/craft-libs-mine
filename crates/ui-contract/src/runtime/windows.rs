@@ -70,10 +70,10 @@ pub use native::{WindowAction, act, double_click_action};
 #[cfg(target_os = "macos")]
 pub use palette::{
     PALETTE_HEADER_HEIGHT, attach_palette_header, detach_palette_header, drain_palette_outcomes_for, palette_header_attached,
-    update_palette_header,
+    set_palette_header_colors, update_palette_header,
 };
 #[cfg(target_os = "macos")]
-pub use craft_window::{BandDrop, DockSide, NativeOutcome};
+pub use craft_window::{BandDrop, CloseColors, DockSide, NativeOutcome};
 pub use placement::StandardRestart;
 use placement::record_placement;
 pub(crate) use shell::base_shell;
