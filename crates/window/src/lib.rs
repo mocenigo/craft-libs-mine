@@ -90,7 +90,9 @@ pub use lock_state::caps_lock;
 pub use lock_state::{CapsLockWatch, watch_caps_lock};
 pub use menu::{Document, MenuEntry, WindowMenu};
 #[cfg(all(feature = "appkit", target_os = "macos"))]
-pub use craft_appkit::utility_host::{AttachedHeader, attach_float_header};
+pub use craft_appkit::utility_host::{
+    AttachedHeader, NativeOutcome, attach_float_header, drain_outcomes, push_outcome, register_header, unregister_header, with_header,
+};
 
 /// The environment-variable prefix an app overrides the frame with: `<PREFIX>_TITLEBAR`.
 ///

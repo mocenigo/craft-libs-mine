@@ -7,6 +7,14 @@
 //! the one whose content area starts at the given client origin is taken, and the attach fails
 //! while the match is not exactly one window (the caller tries again later). Two windows with one
 //! title at one origin remain indistinguishable, as everywhere else in the window library.
+//!
+//! AppKit views are confined to the main thread and are neither `Send` nor `Sync`, so an egui pass
+//! cannot keep them in its own memory. [`register_header`] and the outcome queue below keep them in
+//! thread-local storage instead: every access — an egui pass, a native callback — runs on the main
+//! thread, where eframe runs the app and AppKit delivers events.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -14,6 +22,7 @@ use objc2::{MainThreadMarker, Message};
 use objc2_app_kit::{NSApplication, NSLayoutAttribute, NSLayoutConstraint, NSLayoutRelation, NSWindow};
 use objc2_foundation::{NSArray, NSString};
 
+use crate::utility_drag::BandDrop;
 use crate::utility_panel::{HeaderLayout, UtilityHeader};
 
 /// The same object reference with its pointee type erased.
@@ -133,4 +142,90 @@ fn content_origin(window: &NSWindow) -> Option<[i32; 2]> {
     let x = rect.origin.x * scale;
     let y = (screen.frame().size.height - rect.origin.y - rect.size.height) * scale;
     Some([x.round() as i32, y.round() as i32])
+}
+
+/// An outcome of a native header's interaction, reported from a native callback outside any egui
+/// pass. The caller drains them with [`drain_outcomes`] in its next pass and applies them to its
+/// model.
+#[derive(Clone, Debug, PartialEq)]
+pub enum NativeOutcome {
+    /// The close button was clicked.
+    Close,
+    /// The collapse chevron was clicked.
+    Chevron,
+    /// A press on the header row ran the drag session and ended thus.
+    Drag(BandDrop),
+}
+
+thread_local! {
+    /// The attached headers, by the caller's token. Main-thread confinement: every access runs on
+    /// the thread that created the views.
+    static HEADERS: RefCell<HashMap<u64, AttachedHeader>> = RefCell::new(HashMap::new());
+    /// The outcomes pushed from native callbacks, in the order they arrived.
+    static OUTCOMES: RefCell<Vec<(u64, NativeOutcome)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Registers `header` under `token`, detaching any header earlier registered under it. Call on the
+/// main thread, from the pass that attached the header.
+pub fn register_header(token: u64, header: AttachedHeader) {
+    HEADERS.with(|headers| {
+        if let Some(earlier) = headers.borrow_mut().insert(token, header) {
+            earlier.detach();
+        }
+    });
+}
+
+/// Runs `f` with the header registered under `token`, if any. Call on the main thread.
+pub fn with_header<R>(token: u64, f: impl FnOnce(&AttachedHeader) -> R) -> Option<R> {
+    HEADERS.with(|headers| headers.borrow().get(&token).map(f))
+}
+
+/// Removes the header registered under `token` and detaches it from its window. Call on the main
+/// thread, when the palette the header heads closes.
+pub fn unregister_header(token: u64) {
+    HEADERS.with(|headers| {
+        if let Some(header) = headers.borrow_mut().remove(&token) {
+            header.detach();
+        }
+    });
+}
+
+/// Pushes an outcome reported from a native callback under `token`. Call on the main thread; the
+/// callback runs there, inside the header's own event handling.
+pub fn push_outcome(token: u64, outcome: NativeOutcome) {
+    OUTCOMES.with(|outcomes| outcomes.borrow_mut().push((token, outcome)));
+}
+
+/// Drains the outcomes pushed since the last call, in the order they arrived. Call on the main
+/// thread, from the pass that applies them.
+pub fn drain_outcomes() -> Vec<(u64, NativeOutcome)> {
+    OUTCOMES.with(|outcomes| std::mem::take(&mut *outcomes.borrow_mut()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn outcomes_drain_in_the_order_they_arrived() {
+        drain_outcomes();
+        push_outcome(7, NativeOutcome::Close);
+        push_outcome(9, NativeOutcome::Chevron);
+        push_outcome(7, NativeOutcome::Drag(BandDrop::Click));
+        assert_eq!(
+            drain_outcomes(),
+            vec![
+                (7, NativeOutcome::Close),
+                (9, NativeOutcome::Chevron),
+                (7, NativeOutcome::Drag(BandDrop::Click)),
+            ]
+        );
+        assert!(drain_outcomes().is_empty());
+    }
+
+    #[test]
+    fn a_token_without_a_header_has_none() {
+        assert!(with_header(41, |_| ()).is_none());
+        unregister_header(41);
+    }
 }
