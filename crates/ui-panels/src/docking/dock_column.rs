@@ -160,6 +160,9 @@ pub struct DockColumnOutput<P> {
     pub resized: Vec<(P, f32)>,
     /// The width the user gave the column on its inner edge this pass.
     pub width: Option<f32>,
+    /// The width the user gave the column inside this one, when this column's inner edge gives and takes with it at a
+    /// constant total ([`DockColumn::inner_neighbor`]).
+    pub neighbor_width: Option<f32>,
     /// The dividers drawn this pass: between each two open groups and on the inner edge, each with the rect of its
     /// handle and the id of the handle's accessibility node.
     pub dividers: Vec<(DividerKind<P>, Rect, Id)>,
@@ -213,6 +216,16 @@ pub struct DockColumnStyle {
         closed = "every column of the dock takes the same card, and the groups paint their own surfaces over it; a `TokenAdjust` changes them all"
     )]
     card_bar: SurfaceStyle,
+}
+
+/// The column inside a dock column, whose width its inner edge gives and takes with at a constant total
+/// ([`DockColumn::inner_neighbor`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnNeighbor {
+    /// Its current width.
+    pub width: f32,
+    /// Its width bounds: the least and the most it can be.
+    pub bounds: (f32, f32),
 }
 
 /// One column of a side dock: the column bar over the stacked groups of `column`. Show it with
@@ -274,6 +287,10 @@ pub struct DockColumn<'a, P: Value + Hash + 'static> {
     /// What stands beside this column, whose icons the bands of the shared edges keep clear of.
     #[prop]
     beside: ColumnsBeside,
+    /// The column inside this one, whose width this column's inner edge gives and takes with at a constant total:
+    /// its current width and its width bounds. `None` when the inner edge faces the canvas, which yields instead.
+    #[prop]
+    inner_neighbor: Option<ColumnNeighbor>,
     /// The column's body scrolls: each open group keeps its minimum or its finite saved height, whichever is taller, and
     /// the last one fills the body, no shorter than its minimum. The divider above the last one may move down past that
     /// minimum and make the groups longer than the body.
@@ -298,6 +315,8 @@ pub struct DockColumn<'a, P: Value + Hash + 'static> {
     laid: Option<Plan>,
     resized: Vec<(P, f32)>,
     width: Option<f32>,
+    /// What [`DockColumnOutput::neighbor_width`] reports.
+    neighbor_width: Option<f32>,
     /// The bar's chevron was clicked this pass: the column collapses to icons.
     collapse: bool,
     /// What [`DockColumnOutput::dragged`] reports.
@@ -327,6 +346,7 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
             within: Rect::NOTHING,
             card: None,
             beside: ColumnsBeside::default(),
+            inner_neighbor: None,
             saved_height_floors: false,
             source_key: None,
             source_hint: None,
@@ -335,6 +355,7 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
             laid: None,
             resized: Vec::new(),
             width: None,
+            neighbor_width: None,
             collapse: false,
             dragged: None,
             canceled: None,
@@ -415,8 +436,16 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
         let (least, most) = sizes.shown_bounds(self.column, self.spec);
         let inset = self.card.map_or(0.0, |place| sizes.inset(place));
         let (least, most) = (least + inset, most + inset);
-        Divider::column_edge(rect, self.edge, (least, most.min((self.within.width() - sizes.least_pane).max(rect.width()))), sizes.reach)
-            .held(self.hold_sizes)
+        let most = most.min((self.within.width() - sizes.least_pane).max(rect.width()));
+        // A column inside this one shares the edge's travel: what this column gains the inner one loses, so the edge
+        // stops where either would pass its own bounds and their total stays constant.
+        let (least, most) = match self.inner_neighbor {
+            Some(neighbor) => {
+                (least.max(rect.width() + neighbor.width - neighbor.bounds.1), most.min(rect.width() + neighbor.width - neighbor.bounds.0))
+            }
+            None => (least, most),
+        };
+        Divider::column_edge(rect, self.edge, (least, most), sizes.reach).held(self.hold_sizes)
     }
 
     /// The dividers between the open groups of `plan` in the column's `rect` ([`Plan::dividers`]).
@@ -437,6 +466,11 @@ impl<'a, P: Value + Hash + Debug + 'static> DockColumn<'a, P> {
         let width = Divider::column_width(rect, self.edge, coord.clamp(divider.lo, divider.hi));
         if (width - rect.width()).abs() > f32::EPSILON {
             self.width = Some(width);
+            // The column inside gives and takes with this one at a constant total: what this column gains it loses.
+            if let Some(neighbor) = self.inner_neighbor {
+                let taken = neighbor.width - (width - rect.width());
+                self.neighbor_width = Some(taken.clamp(neighbor.bounds.0, neighbor.bounds.1));
+            }
         }
     }
 
@@ -861,6 +895,7 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
             after_commands: Vec::new(),
             resized: self.resized,
             width: self.width,
+            neighbor_width: self.neighbor_width,
             dragged: self.dragged,
             canceled: self.canceled,
             dividing: self.dividing,

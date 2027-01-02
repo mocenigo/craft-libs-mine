@@ -17,9 +17,9 @@ use crate::docking::{
     place_flyouts,
 };
 use crate::docking::{
-    ColumnArrow, ColumnBar, ColumnBeside, ColumnsBeside, DividerKind, DockColumn, DockCommandNames, DockCommandWords, DockCommands, DockConfig,
-    DockDropTarget, DockDropped, DockEvent, DockGrid, DockGroup, DockGroupOutput, DockPanels, DockRoot, DockScene, DockSizes, DockSource, DockSpot,
-    DockTargets, DockTo, DockWords, DragUnit, FloatSpace, FloatingGroup, FlyoutResize, Ground, GroupAt, GroupDrag, GroupGrip, HeaderPlace,
+    ColumnArrow, ColumnBar, ColumnBeside, ColumnNeighbor, ColumnsBeside, DividerKind, DockColumn, DockCommandNames, DockCommandWords, DockCommands,
+    DockConfig, DockDropTarget, DockDropped, DockEvent, DockGrid, DockGroup, DockGroupOutput, DockPanels, DockRoot, DockScene, DockSizes, DockSource,
+    DockSpot, DockTargets, DockTo, DockWords, DragUnit, FloatSpace, FloatingGroup, FlyoutResize, Ground, GroupAt, GroupDrag, GroupGrip, HeaderPlace,
     HidePanels, IconicColumn, IconicMode, IconicSizes, PanelDrag, PanelKey, PanelSpec, PanelSpecs, PanelTitle, Placing, RailRow, SourceKind,
     SpecSource, SplitArea, SplitAreaOutput, Titles, WindowColumn, ZoneRule, actions, column_scrolls, dock_states, fit_widths, frame, group_rects,
     move_actions, stacked_height, stacked_saved_height,
@@ -1785,6 +1785,10 @@ struct ColumnAt<P> {
     bare: bool,
     /// What stands beside this column in the dock.
     beside: ColumnsBeside,
+    /// The column inside this one, whose width its inner edge gives and takes with at a constant total: its first
+    /// panel, which names the resize, and its current width and bounds. `None` when the inner edge faces the canvas,
+    /// which yields instead, or when either column sizes by its own rules (iconic, stepped, a rail beside it).
+    inner_neighbor: Option<(P, ColumnNeighbor)>,
 }
 
 /// A column while the pointer drags the divider between two of its groups, where it scrolls, its saved heights are taller
@@ -1832,6 +1836,9 @@ struct ColumnWork<P> {
     resized: Vec<(P, f32)>,
     /// The expanded width the user gave an expanded column, or the iconic width of an iconic one.
     width: Option<f32>,
+    /// The width the user gave the column inside this one, named by its first panel, when this column's inner edge
+    /// gives and takes with it at a constant total.
+    neighbor: Option<(P, f32)>,
     /// The size the user gave an iconic column's open flyout.
     flyout: Option<FlyoutResize<P>>,
 }
@@ -4047,11 +4054,24 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 [sizes.edge_reach(true, rail), sizes.edge_reach(false, *width - rail)]
             })
             .collect();
-        for (at, (column, width)) in plan.columns.iter().zip(widths).enumerate() {
+        for (at, (column, width)) in plan.columns.iter().zip(widths.iter().copied()).enumerate() {
             let span = if start { (cursor, cursor + width) } else { (cursor - width, cursor) };
             cursor = if start { span.1 } else { span.0 };
             let cell = plan.flow.to_physical(Rect::from_x_y_ranges(span.0..=span.1, reading.y_range()));
             let Some(first) = column.groups.first().and_then(|group| group.panels.first()) else { continue };
+            // The column inside this one shares its inner edge: dragging it gives and takes their widths at a constant
+            // total, where both size as ordinary expanded columns without cards (a card's inset would skew the widths).
+            let expanded = |candidate: &Column<P>, at: usize| {
+                !candidate.iconic
+                    && self.scene.sizes.stepped(candidate, &spec).is_none()
+                    && !self.scene.rail_beside(candidate)
+                    && plan.cards.get(at).copied().flatten().is_none()
+            };
+            let inner_neighbor = plan.columns.get(at + 1).and_then(|inner| {
+                let first = inner.groups.first().and_then(|group| group.panels.first())?.clone();
+                (expanded(column, at) && expanded(inner, at + 1))
+                    .then(|| (first, ColumnNeighbor { width: widths[at + 1], bounds: self.scene.sizes.shown_bounds(inner, &spec) }))
+            });
             // A docked column takes the dock's height, a stepped one (a tool rail) too: the references' docked
             // toolbar keeps its column's surface down to the dock's foot, with the tools at the top
             // (photocraft#16461). Content taller than the dock scrolls inside. Only a floating stepped window is as
@@ -4066,7 +4086,17 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 at.checked_sub(1).and_then(|outer| reaches.get(outer)).map_or(ColumnBeside::Nothing, |[_, inner]| ColumnBeside::Column(*inner));
             let inner = reaches.get(at + 1).map_or(ColumnBeside::Nothing, |[outer, _]| ColumnBeside::Column(*outer));
             let beside = if start { ColumnsBeside::new(outer, inner) } else { ColumnsBeside::new(inner, outer) };
-            let at = ColumnAt { cell, edge: plan.edge, bar: ColumnBar::Own, within: plan.within, open: plan.open.clone(), card, bare: false, beside };
+            let at = ColumnAt {
+                cell,
+                edge: plan.edge,
+                bar: ColumnBar::Own,
+                within: plan.within,
+                open: plan.open.clone(),
+                card,
+                bare: false,
+                beside,
+                inner_neighbor,
+            };
             self.shown_column(ui, &name, column, at, place);
         }
         // Columns narrower than the dock's room leave the rest of it empty; a rest as wide as the gap is the boundary.
@@ -4948,7 +4978,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         let scene = self.scene;
         let spec = |panel: &P| scene.spec(panel).clone();
         let dock = self.dock;
-        let ColumnAt { mut cell, edge, bar, within, open, card, bare, mut beside } = at;
+        let ColumnAt { mut cell, edge, bar, within, open, card, bare, mut beside, inner_neighbor } = at;
         let in_window = bar == ColumnBar::Window;
         if in_window {
             DockTargets::<P>::register_room(ui.ctx(), dock, cell);
@@ -5082,6 +5112,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 icon_picked: output.icon_picked,
                 resized: Vec::new(),
                 width,
+                neighbor: None,
                 flyout: output.flyout,
             }
         } else {
@@ -5115,6 +5146,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     icon_picked: output.icon_picked,
                     resized: Vec::new(),
                     width: None,
+                    neighbor: None,
                     flyout: None,
                 };
                 self.column_work(column, work);
@@ -5153,6 +5185,10 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 };
                 let shown = match card {
                     Some(place) => shown.card(place),
+                    None => shown,
+                };
+                let shown = match inner_neighbor.as_ref() {
+                    Some((_, neighbor)) => shown.inner_neighbor(*neighbor),
                     None => shown,
                 };
                 shown.show_groups_at(ui, rect, |group, at, ui, body| {
@@ -5311,6 +5347,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 self.report.sources.extend(dividers);
             }
             let width = output.width.map(|width| width - inset);
+            let neighbor = inner_neighbor.as_ref().map(|(first, _)| first.clone()).zip(output.neighbor_width);
             ColumnWork {
                 iconic: output.iconic,
                 picked: output.picked,
@@ -5319,6 +5356,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                 icon_picked: None,
                 resized: output.resized,
                 width,
+                neighbor,
                 flyout: None,
             }
         };
@@ -5359,6 +5397,10 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
         }
         let resized = work.width.and_then(|width| self.width_resize(column, first, width));
         self.report.resizes.extend(resized);
+        // The column inside gave and took with this one at a constant total: it takes the width the drag gave it.
+        if let Some((first, width)) = work.neighbor {
+            self.report.resizes.push(Action::resize_column(first, width));
+        }
         if let Some(resize) = work.flyout {
             let panel = resize.panel;
             if let Some(width) = resize.width {
@@ -5646,6 +5688,7 @@ impl<P: Clone + Eq + Hash + Debug + Send + Sync + 'static> Pass<'_, P> {
                     card: None,
                     bare,
                     beside: ColumnsBeside::default(),
+                    inner_neighbor: None,
                 };
                 let name = Label::from(body.words::<DockWords>().panels.as_str().to_owned());
                 self.shown_column(ui, &name, &window.column, at, window.id);

@@ -2358,6 +2358,36 @@ fn escape_after_a_dock_command_ended_a_column_drag_edits_nothing() {
     }
 }
 
+/// A column's inner edge gives and takes with the column inside it at a constant total: dragging the seam between two
+/// columns widens the outer one by what it narrows the inner one, and the dock's total width, so the canvas, does not
+/// move.
+#[trial]
+fn a_column_edge_before_another_column_gives_and_takes_at_a_constant_total() {
+    let column = |panel: u32, width: f32| Column::new(vec![Group::new(vec![panel], 0)]).with_width(width);
+    let dock = Node::dock(DockEdge::End, vec![column(10, 200.0), column(11, 150.0)]);
+    let root = Node::split(Axis::X, SplitSize::Ratio(0.6), Node::tabs(vec![1], 0), dock);
+    let start = Arc::new(Workspace::new(Layout::new(Some(root), Vec::new())));
+    let mut area = recorded_area(&start, EditPolicy::WriteThrough);
+    let (grip, by) = divider_drag(&mut area, "column edge");
+    area.fixture.drag_hold_at(grip, by);
+    area.fixture.release_at(grip + by).idle(2);
+    let (before, after) = area.gesture("the seam between two columns");
+    let (before_columns, after_columns) = (end_columns(before.layout()), end_columns(after.layout()));
+    assert_eq!(after_columns.len(), 2, "the dock still shows two columns");
+    let width = |columns: &Vec<Column<u32>>, at: usize| columns[at].width.expect("the drag saves both widths");
+    let gained = width(&after_columns, 0) - width(&before_columns, 0);
+    let lost = width(&before_columns, 1) - width(&after_columns, 1);
+    assert!(gained > 0.0, "the outer column grows by the drag: {gained}");
+    assert!((gained - lost).abs() < 0.5, "the inner column loses what the outer gains: {gained} against {lost}");
+    let total = |columns: &Vec<Column<u32>>| columns.iter().map(|column| column.width.unwrap_or(0.0)).sum::<f32>();
+    assert!(
+        (total(&before_columns) - total(&after_columns)).abs() < 0.5,
+        "the total stays constant: {} against {}",
+        total(&before_columns),
+        total(&after_columns)
+    );
+}
+
 /// A native dialog that opens during a divider's drag ends the press for the host, not for the user: the drag commits the
 /// size it reached.
 #[trial]
