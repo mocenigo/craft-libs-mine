@@ -229,6 +229,10 @@ pub struct ResizeLineLook {
     pub edge: Stateful<StyleColor>,
     /// The width: thin at rest, thick under the pointer and while dragged.
     pub width: Stateful<f32>,
+    /// The middle section between the two hairlines of a double rule: `surface.panel`, pickable on its own.
+    pub bore: StyleColor,
+    /// The bore's width across the line, the separation between the two hairlines: 1 pt.
+    pub bore_width: f32,
     /// The line while the keyboard resizes it: `line.focus`.
     pub focus: StyleColor,
     /// The line's width while the keyboard resizes it: thick.
@@ -244,6 +248,8 @@ pub fn resize_line_look(tokens: &UiTokens) -> ResizeLineLook {
         line: Stateful::new(rest).off(craft_theme::States::new(rest, accent, accent, rest)),
         edge: Stateful::new(clear).off(craft_theme::States::new(clear, accent, accent, clear)),
         width: Stateful::new(thin).off(craft_theme::States::new(thin, thick, thick, thin)),
+        bore: style_color(c.surface.panel),
+        bore_width: 1.0,
         focus: style_color(c.line.focus),
         focus_width: thick,
     }

@@ -790,8 +790,27 @@ impl<P: Value + Debug + Hash + 'static> Component for DockColumn<'_, P> {
         }
         // The edge's line lies on the column's inner edge, over the frame; its handle stays inside the column.
         let (rect, edge) = (cx.rect, self.edge_divider(cx.rect, &cx.style.sizes));
-        let x = if cx.flow.is_rtl() { rect.right() - (edge.at - rect.left()) } else { edge.at };
-        ui.face(EDGE.at(0), Splitter::new(Axis::X).boundary(x));
+        let rtl = cx.flow.is_rtl();
+        let x = if rtl { rect.right() - (edge.at - rect.left()) } else { edge.at };
+        // The double rule reaches from the inner edge towards the content beside the column.
+        let toward = match self.edge {
+            DockEdge::Start => {
+                if rtl {
+                    -1.0
+                } else {
+                    1.0
+                }
+            }
+            DockEdge::End => {
+                if rtl {
+                    1.0
+                } else {
+                    -1.0
+                }
+            }
+            _ => 1.0,
+        };
+        ui.face(EDGE.at(0), Splitter::new(Axis::X).boundary(x).toward(toward));
     }
 
     fn access(&self, access: &mut Access, cx: &Cx<'_, Self>) {

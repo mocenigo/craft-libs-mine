@@ -8,7 +8,8 @@ use super::panels::{HeaderPlace, HeaderShare};
 use super::targets::{DockSizes, DockSpot, DockTargets, ZoneRule};
 use super::words::DockWords;
 use super::{PanelDrag, PanelKey, PanelTitle, Titles};
-use crate::buttons::IconButton;
+use crate::buttons::icon_button::IconButtonStyleKey;
+use crate::buttons::{IconButton, IconButtonShape};
 use crate::contract::overlay::Anchor;
 use crate::contract::{
     Access, Bind, BindMut, BodyCx, Common, Component, Container, ContainerProps, ContextMenuRequest, Cx, Focus as _, FooterRegion, Gap, HeaderEdge,
@@ -35,12 +36,28 @@ use craft_behavior::dock::DockEdge;
 use craft_behavior::{
     Axis, CursorIcon, CursorPriority, HitLevel, HitPriority, IconId, Metrics, PartKey, PointerButton, PressPhase, Proposal, Sense, keyed,
 };
-use craft_theme::{ControlSize, Tokens};
+use craft_theme::variant::Tone;
+use craft_theme::{ControlSize, CustomVariant, Emphasis, Tokens, Variant, VariantLook};
 use egui::{Id, Pos2, Rect, Response, Ui, Vec2};
 use std::borrow::Cow;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::sync::Arc;
+
+/// The look of a titled header's close button: a grey dot carrying the x, the bad tone's solid red under the pointer
+/// and its darker pressed red while pressed — the window close button's states in the theme's own colours. The x reads
+/// as the panel showing through the dot at rest and as the on-status ink on the red.
+fn titled_close_look(tokens: &Tokens) -> VariantLook {
+    let bad = VariantLook::of(Emphasis::Solid, Tone::Bad, tokens);
+    let c = &tokens.color;
+    let dot = c.text.faint;
+    VariantLook::new(
+        States::new(dot, bad.fill.hover, bad.fill.pressed, dot),
+        States::new(c.surface.panel, bad.text.hover, bad.text.pressed, c.text.disabled),
+    )
+}
+
+const TITLED_CLOSE: CustomVariant = CustomVariant::new::<IconButtonStyleKey>("craft_ui.dock-titled-close", titled_close_look);
 
 /// The style of a group grip: it covers the strip the dock shows it in.
 #[derive(Clone, Debug, PartialEq, ComponentStyle)]
@@ -1880,7 +1897,13 @@ impl<P: Clone + Hash + Send + Sync + PartialEq + Debug + 'static> Container for 
                         let name = Label::from(close_name.fill(&[("name", panel.title.as_str())]));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if crate::contract::clicked(
-                                &IconButton::new(IconId::new("close")).size(ControlSize::Sm).label(name).id(close_id).show(ui),
+                                &IconButton::new(IconId::new("close"))
+                                    .size(ControlSize::Sm)
+                                    .variant(Variant::Custom(TITLED_CLOSE))
+                                    .shape(IconButtonShape::Round)
+                                    .label(name)
+                                    .id(close_id)
+                                    .show(ui),
                             ) {
                                 sent.push(TabEvent::Closed(panel.key));
                             }

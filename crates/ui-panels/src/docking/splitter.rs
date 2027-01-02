@@ -22,6 +22,12 @@ pub struct SplitterStyle {
     /// The line's width: thin at rest, thick under the pointer.
     #[style(closed = "a column keeps the room beyond its edge for the line from the same token; a `TokenAdjust` changes both")]
     width: Stateful<f32>,
+    /// The middle section between the two hairlines of a double rule, pickable on its own: `surface.panel`.
+    pub bore: StyleColor,
+    /// The bore's width across the line, the separation between the two hairlines: 1 pt. 0 keeps one line.
+    pub bore_width: f32,
+    /// The rule painted: one line, or two hairlines with the bore between them.
+    pub rule: SplitterRule,
 }
 
 /// What a splitter between panes paints at rest. An app sets it once at its root (`RootEnv::values`); the default is
@@ -37,6 +43,20 @@ pub enum SplitterRest {
     Clear,
 }
 
+/// The rule a splitter paints. An app sets it once at its root (`RootEnv::values`); the default is `Double`, the
+/// utility docks' format: two hairlines with a filled bore between them, the bore's colour and width their own
+/// style fields.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, crate::runtime::env::EnvValue, crate::contract::MemoProps)]
+#[env(style)]
+#[non_exhaustive]
+pub enum SplitterRule {
+    /// One line.
+    Single,
+    /// Two hairlines with the bore between them.
+    #[default]
+    Double,
+}
+
 /// A line between two panes, as thick across as the pointer's grab distance.
 #[derive(crate::contract::Component, crate::contract::Props)]
 pub struct Splitter {
@@ -49,12 +69,16 @@ pub struct Splitter {
     /// edge, whose handle stays inside the column. The line lies on the boundary, over the column's frame.
     #[prop(into, quantity = "coordinate")]
     boundary: Option<f32>,
+    /// The side a boundary rule reaches towards, +1 or -1 across the line: the content side of a column's inner
+    /// edge, where the bore and the second hairline lie. Ignored without a `boundary`.
+    #[prop(quantity = "direction")]
+    toward: f32,
 }
 
 impl Splitter {
     /// A splitter between panes that follow `axis`.
     pub fn new(axis: Axis) -> Self {
-        Splitter { common: Common::new(), axis, boundary: None }
+        Splitter { common: Common::new(), axis, boundary: None, toward: 1.0 }
     }
 }
 
@@ -76,7 +100,15 @@ impl Component for Splitter {
             SplitterRest::Clear => look.edge.clone(),
             _ => look.line,
         };
-        SplitterStyle { metrics: Metrics::new().min_size(least), line, edge_line: look.edge, width: look.width }
+        SplitterStyle {
+            metrics: Metrics::new().min_size(least),
+            line,
+            edge_line: look.edge,
+            width: look.width,
+            bore: look.bore,
+            bore_width: look.bore_width,
+            rule: cx.env::<SplitterRule>(),
+        }
     }
 
     fn sense(&self) -> Sense {
@@ -86,18 +118,40 @@ impl Component for Splitter {
     fn paint(&mut self, ui: &mut PaintUi<'_>, cx: &Cx<'_, Self>) {
         let rect = cx.rect;
         let width = cx.resolve(&cx.style.width);
-        let ends = match self.axis {
-            Axis::X => {
-                let x = self.boundary.unwrap_or(rect.center().x);
-                vec![egui::Pos2::new(x, rect.top()), egui::Pos2::new(x, rect.bottom())]
+        let c = match self.axis {
+            Axis::X => self.boundary.unwrap_or(rect.center().x),
+            _ => self.boundary.unwrap_or(rect.center().y),
+        };
+        let path = |at: f32| match self.axis {
+            Axis::X => vec![egui::Pos2::new(at, rect.top()), egui::Pos2::new(at, rect.bottom())],
+            _ => vec![egui::Pos2::new(rect.left(), at), egui::Pos2::new(rect.right(), at)],
+        };
+        let bore_rect = |lo: f32, hi: f32| match self.axis {
+            Axis::X => egui::Rect::from_min_max(egui::Pos2::new(lo, rect.top()), egui::Pos2::new(hi, rect.bottom())),
+            _ => egui::Rect::from_min_max(egui::Pos2::new(rect.left(), lo), egui::Pos2::new(rect.right(), hi)),
+        };
+        let bore_width = cx.style.bore_width;
+        if cx.style.rule == SplitterRule::Single || bore_width <= 0.0 {
+            let line = if self.boundary.is_some() { &cx.style.edge_line } else { &cx.style.line };
+            ui.draw().stroke(&PaintShape::Path(path(c)), DataWidth::points(width), cx.resolve(line));
+            return;
+        }
+        // A double rule: two hairlines with the bore between them. Between panes it centres on the boundary; on a
+        // column's inner edge it reaches `toward` the content side, the hairline on the boundary reinforcing what
+        // the column's frame draws there and the bore and second hairline lying beside it.
+        let (first, second, bore_lo, bore_hi, first_line, second_line) = match self.boundary {
+            Some(_) => {
+                let t = if self.toward < 0.0 { -1.0 } else { 1.0 };
+                (c, c + t * (width + bore_width), c + t * width / 2.0, c + t * (width / 2.0 + bore_width), &cx.style.edge_line, &cx.style.line)
             }
-            _ => {
-                let y = self.boundary.unwrap_or(rect.center().y);
-                vec![egui::Pos2::new(rect.left(), y), egui::Pos2::new(rect.right(), y)]
+            None => {
+                let half = (bore_width + width) / 2.0;
+                (c - half, c + half, c - bore_width / 2.0, c + bore_width / 2.0, &cx.style.line, &cx.style.line)
             }
         };
-        let line = if self.boundary.is_some() { &cx.style.edge_line } else { &cx.style.line };
-        ui.draw().stroke(&PaintShape::Path(ends), DataWidth::points(width), cx.resolve(line));
+        ui.draw().fill(&PaintShape::Rect(bore_rect(bore_lo.min(bore_hi), bore_lo.max(bore_hi)), Default::default()), cx.style.bore);
+        ui.draw().stroke(&PaintShape::Path(path(first)), DataWidth::points(width), cx.resolve(first_line));
+        ui.draw().stroke(&PaintShape::Path(path(second)), DataWidth::points(width), cx.resolve(second_line));
     }
 
     fn finish(self, cx: Cx<'_, Self>) -> Response {
