@@ -27,6 +27,7 @@ pub mod save_panel;
 pub mod sysctl;
 pub mod tablet;
 pub mod utility_drag;
+pub mod utility_host;
 pub mod utility_panel;
 
 /// Calls `on_change(true)` when a menu begins tracking (`NSMenuDidBeginTrackingNotification`) and `on_change(false)`

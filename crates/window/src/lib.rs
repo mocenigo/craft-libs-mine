@@ -89,6 +89,8 @@ pub use lock_state::caps_lock;
 #[cfg(all(feature = "wayland", target_os = "linux"))]
 pub use lock_state::{CapsLockWatch, watch_caps_lock};
 pub use menu::{Document, MenuEntry, WindowMenu};
+#[cfg(all(feature = "appkit", target_os = "macos"))]
+pub use craft_appkit::utility_host::{AttachedHeader, attach_float_header};
 
 /// The environment-variable prefix an app overrides the frame with: `<PREFIX>_TITLEBAR`.
 ///
