@@ -342,6 +342,14 @@ define_class!(
     unsafe impl NSObjectProtocol for ChevronButtonView {}
 
     impl ChevronButtonView {
+        /// The reference's chevron is an `NSButton`, whose bounds are flipped; a plain `NSView` is
+        /// not, and without this the glyph path below — copied verbatim — draws mirrored (pointing
+        /// up instead of down). Flipped, the vertex at the larger y is the glyph's lowest point.
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
         /// The chevron acts on the first click, without activating the app.
         #[unsafe(method(acceptsFirstMouse:))]
         fn accepts_first_mouse(&self, _event: Option<&NSEvent>) -> bool {
@@ -354,9 +362,9 @@ define_class!(
             let bounds = self.bounds();
             let (mid_x, mid_y) = (bounds.mid().x, bounds.mid().y);
 
-            // The angle glyph: > when collapsed, v when expanded. The header that hosts this view is
-            // flipped, as the reference's panel is — bounds y grows downward — so the vertex at the
-            // larger y is the glyph's lowest point: the chevron points down (v).
+            // The angle glyph: > when collapsed, v when expanded. This view is flipped (see
+            // is_flipped) — bounds y grows downward — so the vertex at the larger y is the glyph's
+            // lowest point: the chevron points down (v).
             let path = NSBezierPath::new();
             path.setLineWidth(2.0);
             path.setLineCapStyle(NSLineCapStyle::Round);
