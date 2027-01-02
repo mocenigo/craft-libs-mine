@@ -1,8 +1,8 @@
-//! The native utility-palette header buttons, ported verbatim from the MultiTabbed reference
-//! (`UtilityCloseButton` and `UtilityChevronButton` in its `utility.rs`): a gray traffic light with a
-//! small cross that turns red on hover and dims and grows while pressed, and the docked-only collapse
-//! chevron. macOS only; the crate is empty elsewhere, so platforms without AppKit keep their own
-//! platform-neutral rendering.
+//! The native utility-palette chrome, ported verbatim from the MultiTabbed reference: its
+//! `UtilityCloseButton` and `UtilityChevronButton` (a gray traffic light with a small cross that
+//! turns red on hover and dims and grows while pressed, and the docked-only collapse chevron) and
+//! the one header row that holds them with the title label. macOS only; the crate is empty
+//! elsewhere, so platforms without AppKit keep their own platform-neutral rendering.
 //!
 //! The colors are the reference's sampled native traffic-light values, kept verbatim for now; a dark
 //! style can replace them later. Every `unsafe` block says why it is sound, as the rest of the crate
@@ -17,9 +17,10 @@ use objc2::runtime::{AnyObject, NSObjectProtocol, ProtocolObject};
 use objc2::{define_class, msg_send, AnyThread, ClassType, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSApplicationDidBecomeActiveNotification, NSApplicationDidResignActiveNotification, NSBezierPath, NSColor, NSEvent,
-    NSLineCapStyle, NSLineJoinStyle, NSView,
+    NSFont, NSFontWeightSemibold, NSLayoutAttribute, NSLayoutConstraint, NSLayoutRelation, NSLineCapStyle, NSLineJoinStyle, NSTextField,
+    NSView,
 };
-use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{NSArray, NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 
 /// The same object reference with its pointee type erased, as the reference's `as_any` helper does.
 ///
@@ -444,5 +445,214 @@ impl ChevronButton {
     /// Shows or hides the button.
     pub fn set_hidden(&self, hidden: bool) {
         self.view.setHidden(hidden);
+    }
+}
+
+/// Where a palette header sits, which decides which of its neighbors the title follows and whether
+/// the collapse chevron shows: the chevron exists only in a column, as the reference's
+/// `set_docked_layout` rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeaderLayout {
+    /// A floating palette: the title sits right after the close button, no chevron.
+    Floating,
+    /// Docked in a column: the chevron shows and the title slides right of it.
+    Column,
+    /// Docked in a row: no chevron (a row has no collapse), the title after the close button.
+    Row,
+}
+
+/// A pin of `view`'s `attribute` to `other`'s `to_attribute`, offset by `constant`; `None` pins to
+/// no second item.
+///
+/// # Safety
+///
+/// AppKit requires both views to share a hierarchy; the caller guarantees it.
+unsafe fn pin(
+    view: &AnyObject,
+    attribute: NSLayoutAttribute,
+    other: Option<&AnyObject>,
+    to_attribute: NSLayoutAttribute,
+    constant: f64,
+) -> Retained<NSLayoutConstraint> {
+    unsafe {
+        NSLayoutConstraint::constraintWithItem_attribute_relatedBy_toItem_attribute_multiplier_constant(
+            view,
+            attribute,
+            NSLayoutRelation::Equal,
+            other,
+            to_attribute,
+            1.0,
+            constant,
+        )
+    }
+}
+
+/// Activates `pins` together.
+fn activate(pins: &[Retained<NSLayoutConstraint>]) {
+    NSLayoutConstraint::activateConstraints(&NSArray::from_retained_slice(pins));
+}
+
+/// The ivars of the header row view.
+struct UtilityHeaderIvars {
+    title_label: Retained<NSTextField>,
+    close_button: Retained<CloseButtonView>,
+    chevron_button: Retained<ChevronButtonView>,
+    title_leading_after_close: RefCell<Option<Retained<NSLayoutConstraint>>>,
+    title_leading_after_chevron: RefCell<Option<Retained<NSLayoutConstraint>>>,
+    on_press: RefCell<Option<Box<dyn Fn()>>>,
+}
+
+define_class!(
+    // SAFETY: NSView's subclassing requirements are met by the overrides below, which match the
+    // AppKit signatures; the class implements no `Drop`.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[ivars = UtilityHeaderIvars]
+    #[name = "CraftUtilityHeader"]
+    struct UtilityHeaderView;
+
+    // SAFETY: NSObjectProtocol has no additional requirements.
+    unsafe impl NSObjectProtocol for UtilityHeaderView {}
+
+    impl UtilityHeaderView {
+        /// The header lays out from its top down, as the reference's panel view does.
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        /// A press on the header row starts the palette's drag session. The buttons are subviews
+        /// and hit-test themselves, so this fires only for presses on the row itself.
+        #[unsafe(method(mouseDown:))]
+        fn mouse_down(&self, _event: &NSEvent) {
+            if let Some(on_press) = self.ivars().on_press.borrow().as_ref() {
+                on_press();
+            }
+        }
+    }
+);
+
+impl UtilityHeaderView {
+    /// A header row titled `title` with its close and chevron buttons; a press on the row calls
+    /// `on_press`, which starts the drag session. The row pins its own height
+    /// ([`UtilityHeader::HEIGHT`]); the host pins its top, leading and trailing edges.
+    fn new(
+        mtm: MainThreadMarker,
+        title: &str,
+        on_close: Box<dyn Fn()>,
+        on_chevron: Box<dyn Fn()>,
+        on_press: Box<dyn Fn()>,
+    ) -> Retained<Self> {
+        let title_label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+        // SAFETY: AppKit's exported constant, read on the main thread.
+        let font = NSFont::systemFontOfSize_weight(11.0, unsafe { NSFontWeightSemibold });
+        title_label.setFont(Some(&font));
+        title_label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        let this = Self::alloc(mtm).set_ivars(UtilityHeaderIvars {
+            title_label,
+            close_button: CloseButtonView::new(mtm, on_close),
+            chevron_button: ChevronButtonView::new(mtm, on_chevron),
+            title_leading_after_close: RefCell::new(None),
+            title_leading_after_chevron: RefCell::new(None),
+            on_press: RefCell::new(Some(on_press)),
+        });
+        // SAFETY: superclass init matches, called once on the allocated subclass.
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        this.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let ivars = this.ivars();
+        ivars.title_label.setTranslatesAutoresizingMaskIntoConstraints(false);
+        this.addSubview(ivars.title_label.as_super());
+        this.addSubview(ivars.close_button.as_super());
+        this.addSubview(ivars.chevron_button.as_super());
+        // SAFETY: pins among this view and its subviews only.
+        unsafe {
+            let panel = as_any(&*this);
+            let close = as_any(&*ivars.close_button);
+            let chevron = as_any(&*ivars.chevron_button);
+            let title = as_any(&*ivars.title_label);
+            let pins = [
+                pin(panel, NSLayoutAttribute::Height, None, NSLayoutAttribute::NotAnAttribute, UtilityHeader::HEIGHT),
+                pin(close, NSLayoutAttribute::Leading, Some(panel), NSLayoutAttribute::Leading, 8.0),
+                pin(close, NSLayoutAttribute::CenterY, Some(title), NSLayoutAttribute::CenterY, 0.0),
+                pin(chevron, NSLayoutAttribute::Leading, Some(close), NSLayoutAttribute::Trailing, 6.0),
+                pin(chevron, NSLayoutAttribute::CenterY, Some(title), NSLayoutAttribute::CenterY, 0.0),
+                pin(title, NSLayoutAttribute::Top, Some(panel), NSLayoutAttribute::Top, 8.0),
+            ];
+            activate(&pins);
+            // While floating the title sits right after the close button; while column-docked it
+            // slides right of the chevron. Only one of the two leading pins is active at a time,
+            // so a layout change never pins the title to two places at once.
+            let after_close = pin(title, NSLayoutAttribute::Leading, Some(close), NSLayoutAttribute::Trailing, 8.0);
+            let after_chevron = pin(title, NSLayoutAttribute::Leading, Some(chevron), NSLayoutAttribute::Trailing, 6.0);
+            activate(std::slice::from_ref(&after_close));
+            *ivars.title_leading_after_close.borrow_mut() = Some(after_close);
+            *ivars.title_leading_after_chevron.borrow_mut() = Some(after_chevron);
+        }
+        this
+    }
+
+    /// Applies `layout`: the chevron shows only in a column, and the title's leading pin moves to
+    /// whichever neighbor is in play, the outgoing pin deactivating first.
+    fn set_layout(&self, layout: HeaderLayout) {
+        let ivars = self.ivars();
+        ivars.chevron_button.setHidden(layout != HeaderLayout::Column);
+        let (outgoing, incoming) = if layout == HeaderLayout::Column {
+            (&ivars.title_leading_after_close, &ivars.title_leading_after_chevron)
+        } else {
+            (&ivars.title_leading_after_chevron, &ivars.title_leading_after_close)
+        };
+        if let Some(pin) = outgoing.borrow().as_ref() {
+            pin.setActive(false);
+        }
+        if let Some(pin) = incoming.borrow().as_ref() {
+            pin.setActive(true);
+        }
+    }
+}
+
+/// A native utility-palette header row, ported from the MultiTabbed reference's panel header: one
+/// 30pt row with the close button at the leading edge, the collapse chevron after it (column-docked
+/// only) and the title label, in the reference's font, color and pins. A press on the row itself
+/// calls `on_press`, where the host starts the drag session; the row draws no background of its
+/// own, so the palette surface behind it shows through. macOS only.
+pub struct UtilityHeader {
+    view: Retained<UtilityHeaderView>,
+}
+
+impl UtilityHeader {
+    /// The height of the header row, as the reference's `HEADER_HEIGHT`.
+    pub const HEIGHT: f64 = 30.0;
+
+    /// A header row on the main thread. `on_close` and `on_chevron` fire from the buttons,
+    /// `on_press` from a press on the row itself. `None` off the main thread, where no AppKit view
+    /// may be created.
+    pub fn new(
+        title: &str,
+        on_close: impl Fn() + 'static,
+        on_chevron: impl Fn() + 'static,
+        on_press: impl Fn() + 'static,
+    ) -> Option<Self> {
+        let mtm = MainThreadMarker::new()?;
+        Some(Self { view: UtilityHeaderView::new(mtm, title, Box::new(on_close), Box::new(on_chevron), Box::new(on_press)) })
+    }
+
+    /// The header as a view, to pin into the palette window's top band.
+    pub fn view(&self) -> &NSView {
+        self.view.as_super()
+    }
+
+    /// Applies where the palette sits, moving the title and showing or hiding the chevron.
+    pub fn set_layout(&self, layout: HeaderLayout) {
+        self.view.set_layout(layout);
+    }
+
+    /// Sets the chevron glyph: down while shown, right while collapsed.
+    pub fn set_collapsed(&self, collapsed: bool) {
+        self.view.ivars().chevron_button.set_collapsed(collapsed);
+    }
+
+    /// Replaces the title text.
+    pub fn set_title(&self, title: &str) {
+        self.view.ivars().title_label.setStringValue(&NSString::from_str(title));
     }
 }
