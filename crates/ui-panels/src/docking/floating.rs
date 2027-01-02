@@ -688,8 +688,16 @@ impl<'a> FloatingGroup<'a> {
             && let Some(title) = native_title
             && !crate::runtime::windows::palette_header_attached(token)
             && let Some(own) = crate::runtime::windows::WindowHost::of(ui.ctx()).viewport_of(shown.output.response.id)
+            && crate::runtime::windows::attach_palette_header(ui.ctx(), own, token, title.as_str())
         {
-            crate::runtime::windows::attach_palette_header(ui.ctx(), own, token, title.as_str());
+            // A float always shows the floating layout: no chevron, the title after the close
+            // button. A docked host sets its own layout when it attaches its row.
+            crate::runtime::windows::update_palette_header(
+                token,
+                title.as_str(),
+                crate::runtime::windows::HeaderLayout::Floating,
+                false,
+            );
         }
         shown.output.forwarded_events = keys;
         shown.output.forwarded_modifiers = shown_modifiers;

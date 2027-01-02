@@ -625,6 +625,10 @@ impl UtilityHeaderView {
             *ivars.title_leading_after_close.borrow_mut() = Some(after_close);
             *ivars.title_leading_after_chevron.borrow_mut() = Some(after_chevron);
         }
+        // A new row starts in the floating layout: the chevron hidden, the title after the close
+        // button. A docked host moves it to its own layout explicitly; without this the chevron
+        // would show under the title until the first layout call.
+        this.set_layout(HeaderLayout::Floating);
         this
     }
 

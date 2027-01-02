@@ -73,7 +73,7 @@ pub use palette::{
     set_palette_header_colors, update_palette_header,
 };
 #[cfg(target_os = "macos")]
-pub use craft_window::{BandDrop, CloseColors, DockSide, NativeOutcome};
+pub use craft_window::{BandDrop, CloseColors, DockSide, HeaderLayout, NativeOutcome};
 pub use placement::StandardRestart;
 use placement::record_placement;
 pub(crate) use shell::base_shell;
