@@ -1,0 +1,411 @@
+//! The modal pointer-tracking loop that drags a floating utility palette by its header band and
+//! drops it on a side of a host window — the mechanics of the native docked utility windows.
+//!
+//! [`run_band_drag`] runs synchronously on the main thread in AppKit's event-tracking run-loop
+//! mode: it takes the drag and release events of the press that began it, moves the palette's
+//! window 1:1 with the pointer, covers the landing zone of the host window under the pointer with
+//! a translucent overlay window, and reports where the button came up. The caller then docks the
+//! palette through its own placement machinery. A press that never moved past the threshold is a
+//! click and docks nothing; a fresh press that arrives before the release (the release went to
+//! another app) is handed back to AppKit. Windows are found by title, as the rest of the window
+//! library does on macOS, so two windows with one title are indistinguishable here.
+
+use objc2::MainThreadMarker;
+use objc2::MainThreadOnly;
+use objc2::rc::Retained;
+use objc2_app_kit::{
+    NSApplication, NSBackingStoreType, NSColor, NSEvent, NSEventMask, NSEventType, NSWindow, NSWindowOcclusionState, NSWindowStyleMask,
+};
+use objc2_foundation::{NSDate, NSPoint, NSRect, NSSize, NSString};
+
+/// A side of a host window a palette can dock on. The declaration order is the tie order when two
+/// sides are equally near the pointer: left, right, top, bottom.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DockSide {
+    /// The host window's left edge; docked palettes stack top-down in a column there.
+    Left,
+    /// The host window's right edge; docked palettes stack top-down in a column there.
+    Right,
+    /// The host window's top edge; docked palettes spread side by side in a row there.
+    Top,
+    /// The host window's bottom edge; docked palettes spread side by side in a row there.
+    Bottom,
+}
+
+impl DockSide {
+    /// Every side, in the tie order.
+    pub const ALL: [DockSide; 4] = [DockSide::Left, DockSide::Right, DockSide::Top, DockSide::Bottom];
+}
+
+/// How deep from each edge of a host window a drop lands on that side, in points. A side whose
+/// width is not positive never takes a drop.
+#[derive(Clone, Copy, Debug)]
+pub struct LandingWidths {
+    /// The left edge's landing width.
+    pub left: f64,
+    /// The right edge's landing width.
+    pub right: f64,
+    /// The top edge's landing width.
+    pub top: f64,
+    /// The bottom edge's landing width.
+    pub bottom: f64,
+}
+
+impl LandingWidths {
+    /// The same width on every side.
+    pub fn uniform(width: f64) -> Self {
+        Self { left: width, right: width, top: width, bottom: width }
+    }
+
+    /// The width of `side`.
+    fn of(self, side: DockSide) -> f64 {
+        match side {
+            DockSide::Left => self.left,
+            DockSide::Right => self.right,
+            DockSide::Top => self.top,
+            DockSide::Bottom => self.bottom,
+        }
+    }
+}
+
+/// A host window that can take a drop.
+pub struct HostWindow<'a> {
+    /// The window's title, as AppKit reports it.
+    pub title: &'a str,
+    /// How deep from each edge a drop lands.
+    pub landing: LandingWidths,
+}
+
+/// Where a band drag ended.
+#[derive(Clone, PartialEq, Debug)]
+pub enum BandDrop {
+    /// The button came up without the pointer having moved past the threshold: a plain click.
+    /// Nothing docked.
+    Click,
+    /// The button came up over no host window; the palette stays where it was left, at this
+    /// origin in screen coordinates (AppKit's, bottom-left origin).
+    Floating([f64; 2]),
+    /// The button came up over the host window titled `host`, on `side`; the caller docks the
+    /// palette there.
+    Dock {
+        /// The host window's title, as AppKit reports it.
+        host: String,
+        /// The side of the host the pointer was nearest.
+        side: DockSide,
+    },
+    /// A fresh press arrived before the release came (the release went to another app); the press
+    /// was handed back to AppKit and the palette stays where it was left.
+    LostRelease,
+    /// The loop could not run: off the main thread, or a named window was not found.
+    Unavailable,
+}
+
+/// A band drag to run.
+pub struct BandDrag<'a> {
+    /// The floating palette's window title.
+    pub float: &'a str,
+    /// The host windows that can take a drop, in the order they are tried.
+    pub hosts: &'a [HostWindow<'a>],
+    /// The highlight's fill color, as red, green, blue and alpha components.
+    pub highlight_color: [f64; 4],
+    /// How far the pointer must move, in points, before the press counts as a drag rather than a
+    /// click.
+    pub threshold: f64,
+}
+
+/// Runs the modal tracking loop of a band drag and reports where the button came up. Call it on
+/// the main thread from the press that began the drag, inside the palette's own event handling:
+/// the loop blocks the caller until the button comes up and takes that press's drag and release
+/// events, so no other event processing runs meanwhile. The palette's window moves 1:1 with the
+/// pointer, keeping the grabbed point under it.
+pub fn run_band_drag(drag: &BandDrag) -> BandDrop {
+    let Some(mtm) = MainThreadMarker::new() else { return BandDrop::Unavailable };
+    let app = NSApplication::sharedApplication(mtm);
+    let Some(float) = window_titled(&app, drag.float).filter(|window| window.isVisible()) else {
+        return BandDrop::Unavailable;
+    };
+    let start = NSEvent::mouseLocation();
+    let frame = float.frame();
+    // The grabbed point stays under the pointer, as the reference implementation keeps it.
+    let grab = (start.x - frame.origin.x, start.y - frame.origin.y);
+    let mask = NSEventMask::LeftMouseDragged | NSEventMask::LeftMouseUp | NSEventMask::LeftMouseDown;
+    let until = NSDate::distantFuture();
+    // The tracking run-loop mode by string value, not the extern static `NSEventTrackingRunLoopMode`:
+    // run-loop modes compare by string value (the extern constant's value is this very string), and
+    // the repo's established safe pattern for AppKit constant strings is `NSString::from_str`.
+    // Empirically confirmed: the loop receives the drag events and ends on the button's release.
+    let mode = NSString::from_str("NSEventTrackingRunLoopMode");
+    let mut moved = false;
+    let mut highlight = Highlight::new(drag.highlight_color);
+    loop {
+        let Some(event) = app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, true) else {
+            continue;
+        };
+        match event.r#type() {
+            NSEventType::LeftMouseDragged => {
+                let mouse = NSEvent::mouseLocation();
+                if !moved && (mouse.x - start.x).abs().max((mouse.y - start.y).abs()) > drag.threshold {
+                    moved = true;
+                }
+                float.setFrameOrigin(NSPoint::new(mouse.x - grab.0, mouse.y - grab.1));
+                float.orderFrontRegardless();
+                highlight.update(mtm, &app, drag.hosts, mouse);
+            }
+            NSEventType::LeftMouseUp => {
+                return release_outcome(&float, &app, drag.hosts, moved);
+            }
+            NSEventType::LeftMouseDown => {
+                // The previous release never arrived (it was delivered to another app): end the loop
+                // and let the fresh press go through normal dispatch.
+                app.sendEvent(&event);
+                return BandDrop::LostRelease;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The outcome of the button's release: a click docks nothing; a drag docks on the host under the
+/// pointer or leaves the palette floating where it was left.
+fn release_outcome(float: &NSWindow, app: &NSApplication, hosts: &[HostWindow], moved: bool) -> BandDrop {
+    if !moved {
+        return BandDrop::Click;
+    }
+    match drop_target(app, hosts, NSEvent::mouseLocation()) {
+        Some(target) => BandDrop::Dock { host: target.window.title().to_string(), side: target.side },
+        None => {
+            let frame = float.frame();
+            BandDrop::Floating([frame.origin.x, frame.origin.y])
+        }
+    }
+}
+
+/// The drop target under the pointer: the window and side a release would dock on.
+struct Target {
+    window: Retained<NSWindow>,
+    side: DockSide,
+    landing: LandingWidths,
+}
+
+/// The first host window under the pointer, and the side of it nearest the pointer among the sides
+/// whose landing width reaches it. A host under the pointer whose sides all miss decides nothing:
+/// the point docks nowhere, as the reference implementation's drop target rules.
+fn drop_target(app: &NSApplication, hosts: &[HostWindow], mouse: NSPoint) -> Option<Target> {
+    for host in hosts {
+        let Some(window) = window_titled(app, host.title) else { continue };
+        if !window.isVisible() || !window.occlusionState().contains(NSWindowOcclusionState::Visible) {
+            continue;
+        }
+        let frame = rect_of(window.frame());
+        if !contains(frame, (mouse.x, mouse.y)) {
+            continue;
+        }
+        // The first host under the pointer decides; a point no landing width reaches docks nowhere.
+        let side = nearest_side(frame, (mouse.x, mouse.y), host.landing)?;
+        return Some(Target { window, side, landing: host.landing });
+    }
+    None
+}
+
+/// The app's window titled `title`, whatever its visibility; `None` when no window has that title.
+/// Two windows with one title are indistinguishable, as everywhere else in the window library.
+fn window_titled(app: &NSApplication, title: &str) -> Option<Retained<NSWindow>> {
+    let title = NSString::from_str(title);
+    app.windows().to_vec().into_iter().find(|window| window.title().isEqualToString(&title))
+}
+
+/// A screen rect in AppKit coordinates (bottom-left origin).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Rect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+/// The rect as this module's plain type.
+fn rect_of(rect: NSRect) -> Rect {
+    Rect { x: rect.origin.x, y: rect.origin.y, w: rect.size.width, h: rect.size.height }
+}
+
+/// Whether the rect contains the point, edges included.
+fn contains(rect: Rect, at: (f64, f64)) -> bool {
+    at.0 >= rect.x && at.0 <= rect.x + rect.w && at.1 >= rect.y && at.1 <= rect.y + rect.h
+}
+
+/// The side of `frame` nearest the point among the sides whose landing width reaches it; ties
+/// within half a point break in [`DockSide::ALL`] order. `None` when no side reaches the point.
+fn nearest_side(frame: Rect, at: (f64, f64), landing: LandingWidths) -> Option<DockSide> {
+    let mut best: Option<(DockSide, f64)> = None;
+    for side in DockSide::ALL {
+        let width = landing.of(side);
+        let distance = match side {
+            DockSide::Left => at.0 - frame.x,
+            DockSide::Right => frame.x + frame.w - at.0,
+            DockSide::Top => frame.y + frame.h - at.1,
+            DockSide::Bottom => at.1 - frame.y,
+        };
+        if width <= 0.0 || !(0.0..=width).contains(&distance) {
+            continue;
+        }
+        // The iteration is in the tie order, so a side replaces the best only by clearly winning.
+        if best.is_none_or(|(_, best_distance)| distance < best_distance - 0.5) {
+            best = Some((side, distance));
+        }
+    }
+    best.map(|(side, _)| side)
+}
+
+/// The screen rect of `side`'s landing zone on `frame`: the strip the highlight covers.
+fn landing_zone(frame: Rect, side: DockSide, landing: LandingWidths) -> Rect {
+    match side {
+        DockSide::Left => Rect { w: landing.left, ..frame },
+        DockSide::Right => Rect { x: frame.x + frame.w - landing.right, w: landing.right, ..frame },
+        DockSide::Top => Rect { y: frame.y + frame.h - landing.top, h: landing.top, ..frame },
+        DockSide::Bottom => Rect { h: landing.bottom, ..frame },
+    }
+}
+
+/// The translucent overlay that covers the landing zone of the host window under the pointer: a
+/// borderless, non-activating window above the host that ignores mouse events, so the drag never
+/// interacts with it. It is created on first use and hidden, not destroyed, when the pointer
+/// leaves every landing zone and when the loop ends.
+struct Highlight {
+    window: Option<Retained<NSWindow>>,
+    color: [f64; 4],
+}
+
+impl Highlight {
+    /// A hidden overlay with the fill color `color`.
+    fn new(color: [f64; 4]) -> Self {
+        Self { window: None, color }
+    }
+
+    /// Covers the landing zone of the drop target under the pointer, or hides the overlay when
+    /// there is none.
+    fn update(&mut self, mtm: MainThreadMarker, app: &NSApplication, hosts: &[HostWindow], mouse: NSPoint) {
+        let Some(target) = drop_target(app, hosts, mouse) else {
+            self.clear();
+            return;
+        };
+        let window = self.window.get_or_insert_with(|| overlay_window(mtm, self.color));
+        let zone = landing_zone(rect_of(target.window.frame()), target.side, target.landing);
+        window.setFrame_display(NSRect::new(NSPoint::new(zone.x, zone.y), NSSize::new(zone.w, zone.h)), true);
+        // Above the host, below the dragged palette at its floating level.
+        window.setLevel(target.window.level() + 1);
+        window.orderFrontRegardless();
+    }
+
+    /// Hides the overlay.
+    fn clear(&mut self) {
+        if let Some(window) = &self.window {
+            window.orderOut(None);
+        }
+    }
+}
+
+impl Drop for Highlight {
+    fn drop(&mut self) {
+        self.clear();
+    }
+}
+
+/// The highlight overlay: a borderless window with a translucent fill, above its host, ignoring
+/// mouse events. A borderless window never becomes key, and `orderFrontRegardless` activates
+/// nothing, so the overlay cannot steal the drag's events or the app's focus.
+fn overlay_window(mtm: MainThreadMarker, color: [f64; 4]) -> Retained<NSWindow> {
+    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0));
+    // SAFETY: `initWithContentRect:styleMask:backing:defer:` is AppKit's designated window
+    // initializer; `NSWindow::alloc` hands it a fresh allocated window and the call returns that
+    // window retained.
+    let window = unsafe {
+        NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Borderless,
+            NSBackingStoreType::Buffered,
+            false,
+        )
+    };
+    // SAFETY: the window is retained here for the whole drag and never closed, so AppKit must not
+    // release it behind this code's back when it is ordered out.
+    unsafe { window.setReleasedWhenClosed(false) };
+    window.setOpaque(false);
+    window.setHasShadow(false);
+    window.setIgnoresMouseEvents(true);
+    let [red, green, blue, alpha] = color;
+    window.setBackgroundColor(Some(&NSColor::colorWithRed_green_blue_alpha(red, green, blue, alpha)));
+    window
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host frame at (100, 100), 800 x 600.
+    fn frame() -> Rect {
+        Rect { x: 100.0, y: 100.0, w: 800.0, h: 600.0 }
+    }
+
+    #[test]
+    fn the_nearest_edge_wins() {
+        let landing = LandingWidths::uniform(200.0);
+        assert_eq!(nearest_side(frame(), (150.0, 400.0), landing), Some(DockSide::Left));
+        assert_eq!(nearest_side(frame(), (850.0, 400.0), landing), Some(DockSide::Right));
+        assert_eq!(nearest_side(frame(), (500.0, 650.0), landing), Some(DockSide::Top));
+        assert_eq!(nearest_side(frame(), (500.0, 150.0), landing), Some(DockSide::Bottom));
+    }
+
+    #[test]
+    fn a_point_no_landing_width_reaches_docks_nowhere() {
+        let landing = LandingWidths::uniform(100.0);
+        assert_eq!(nearest_side(frame(), (500.0, 400.0), landing), None);
+    }
+
+    #[test]
+    fn a_side_without_width_never_takes_a_drop() {
+        let landing = LandingWidths { left: 0.0, right: 200.0, top: 0.0, bottom: 0.0 };
+        assert_eq!(nearest_side(frame(), (150.0, 400.0), landing), None);
+        assert_eq!(nearest_side(frame(), (850.0, 400.0), landing), Some(DockSide::Right));
+    }
+
+    #[test]
+    fn equally_near_sides_break_in_the_fixed_order() {
+        let landing = LandingWidths::uniform(300.0);
+        // Left and bottom are both 200 away: left comes first in the tie order.
+        assert_eq!(nearest_side(frame(), (300.0, 300.0), landing), Some(DockSide::Left));
+        // Right and top are both 200 away: right comes before top.
+        assert_eq!(nearest_side(frame(), (700.0, 500.0), landing), Some(DockSide::Right));
+    }
+
+    #[test]
+    fn a_clearly_nearer_side_wins_over_the_tie_order() {
+        let landing = LandingWidths::uniform(300.0);
+        // Right is 20 away, top 10: top wins although right comes first in the tie order.
+        assert_eq!(nearest_side(frame(), (880.0, 690.0), landing), Some(DockSide::Top));
+    }
+
+    #[test]
+    fn the_landing_zone_hugs_its_edge() {
+        let landing = LandingWidths { left: 120.0, right: 140.0, top: 160.0, bottom: 180.0 };
+        assert_eq!(landing_zone(frame(), DockSide::Left, landing), Rect { x: 100.0, y: 100.0, w: 120.0, h: 600.0 });
+        assert_eq!(landing_zone(frame(), DockSide::Right, landing), Rect { x: 760.0, y: 100.0, w: 140.0, h: 600.0 });
+        assert_eq!(landing_zone(frame(), DockSide::Top, landing), Rect { x: 100.0, y: 540.0, w: 800.0, h: 160.0 });
+        assert_eq!(landing_zone(frame(), DockSide::Bottom, landing), Rect { x: 100.0, y: 100.0, w: 800.0, h: 180.0 });
+    }
+
+    #[test]
+    fn the_frame_contains_its_edges() {
+        assert!(contains(frame(), (100.0, 100.0)));
+        assert!(contains(frame(), (900.0, 700.0)));
+        assert!(!contains(frame(), (99.0, 400.0)));
+        assert!(!contains(frame(), (500.0, 701.0)));
+    }
+
+    #[test]
+    fn the_loop_does_not_run_off_the_main_thread() {
+        // Tests run on their own threads, never the main one, so the loop must refuse.
+        let drag = BandDrag { float: "palette", hosts: &[], highlight_color: [0.0; 4], threshold: 10.0 };
+        assert_eq!(run_band_drag(&drag), BandDrop::Unavailable);
+    }
+}
